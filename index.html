@@ -124,14 +124,12 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
     <details id="conn">
       <summary>Sheet connection</summary>
       <div class="grid">
-        <label class="wide">Apps Script web app URL (used on your own site)<input id="scriptUrl" inputmode="url"></label>
+        <label class="wide">Apps Script web app link (/exec)<input id="scriptUrl" inputmode="url"></label>
         <label>Script access key<input id="key" type="password" autocomplete="off"></label>
-        <label class="wide">Spreadsheet ID<input id="sheetId"></label>
-        <label>Tag list range<input id="tagRange"></label>
-        <label>Company info range<input id="infoRange"></label>
+        
         <label class="wide">Header text override (blank = use sheet)<input id="nameOverride"></label>
       </div>
-      <p class="note mute">The link and key are saved in this browser only, never in the page. Tags: A = Tag ID, C = Material, D = Location, E = Status. Company info: the "Company Name" row sets the header and the "Banding Width (inch)" row, when filled in, sets the strap slot width.</p>
+      <p class="note mute">The link and key are saved in this browser only, never in the page. The company name and, when filled in, the "Banding Width (inch)" row come from the Company Info tab.</p>
     </details>
   </section>
 </main>
@@ -441,6 +439,7 @@ function buildSettings() {
 function diff() { const o = {}; for (const [k] of FIELDS) if (settings[k] !== TagEngine.DEFAULTS[k]) o[k] = settings[k]; return o; }
 $('resetSet').onclick = () => { settings = Object.assign({}, TagEngine.DEFAULTS); store.set('settings', {}); buildSettings(); preview(); };
 for (const k of ['scriptUrl', 'key', 'sheetId', 'tagRange', 'infoRange', 'nameOverride']) {
+  if (!$(k)) continue;
   $(k).value = src[k];
   $(k).addEventListener('change', () => { src[k] = $(k).value.trim(); store.set('src', src); if (k === 'nameOverride') { showCompany(); preview(); } else if (k !== 'tagRange' && k !== 'infoRange' || mcp) loadSheet(); });
 }
@@ -606,11 +605,22 @@ async function viaCsv() {   // GitHub Pages / own site: needs the sheet shared "
   applySheet(rowsToTags(vals), name, 'shared sheet link');
 }
 async function loadSheet() {
-  if (!mcp && !inClaude && !src.scriptUrl && !src.sheetId) { setSrc('No customer set up yet: open Sheet connection below and paste their script link.', 'bad'); $('conn').open = true; return; }
+  if (!mcp && !inClaude && !src.scriptUrl && !src.sheetId) { setSrc('Not connected yet: paste the Apps Script link and access key under Sheet connection.', 'bad'); $('conn').open = true; return; }
   setSrc('Reading your sheet…'); $('reload').disabled = true;
   try {
     if (mcp) await viaMcp();
-    else if (!inClaude) { try { await viaScript(); } catch (e) { await viaCsv(); } }
+    else if (!inClaude && src.scriptUrl) {
+      try { await viaScript(); }
+      catch (e) {
+        const m = String(e && e.message || e);
+        setSrc(/not authorized/i.test(m) ? 'Script found, but the access key does not match LABELS_KEY in the script.'
+             : /unknown action/i.test(m) ? 'The script is missing the labels action: update Code.gs and redeploy.'
+             : /no script/.test(m) ? 'That does not look like an Apps Script /exec link.'
+             : 'Could not reach the script: ' + m, 'bad');
+        $('conn').open = true;
+      }
+    }
+    else if (!inClaude) await viaCsv();
     else setSrc('Google Sheets is not available in this view. Add IDs by hand.', 'bad');
   } catch (e) { setSrc(mcp ? mcpErr(e) : 'Sheet not reachable. Add the "labels" action to your tracker script, or add IDs by hand.', 'bad'); }
   $('reload').disabled = false;
