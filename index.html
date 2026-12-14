@@ -89,9 +89,9 @@ svg.lbl{width:min(56vw,230px);height:auto;border-radius:4px;box-shadow:0 8px 18p
     </div>
     <div id="lblPane" class="pane" hidden>
       <div class="fig lfig" id="lfig"><span class="mute">Pick or select tags to lay out labels</span></div>
-      <div><h2 id="lTitle">4×6 label</h2><div class="meta mute" id="lMeta"></div></div>
+      <div><h2 id="lTitle">4×6 label</h2><div class="meta mute" id="lMeta"></div><p class="note warn" id="lWarn" role="status"></p></div>
       <div class="grid">
-        <label>Tags per label<select id="lPer"><option value="1">1 · full 4 × 6 in</option><option value="2">2 · 4 × 3 in each</option><option value="4">4 · 2 × 3 in each (tag size)</option><option value="6">6 · 2 × 2 in each</option></select></label>
+        <label>Tags per label<select id="lPer"><option value="1">Full · 1 tag, 4 × 6 in</option><option value="2">2-up · 2 tags, 4 × 3 in each</option><option value="4">4-up · 4 tags, 2 × 3 in each</option><option value="6">6-up · 6 tags, 2 × 2 in each</option></select></label>
         <label>PNG resolution<select id="lDpi"><option value="203">203 dpi (most 4×6 printers)</option><option value="300">300 dpi</option></select></label>
         <label class="wide chk"><input type="checkbox" id="lHead"> Print company name</label>
         <label class="wide chk"><input type="checkbox" id="lInfo"> Print material and location</label>
@@ -755,7 +755,17 @@ function txt(s, cx, top, maxW, bh) {
   const size = Math.max(0.03, Math.min(bh / 0.75, maxW / (emW(s) || 1)));
   return { s, x: cx, y: top + (bh + 0.716 * size) / 2, size };
 }
-function labelIds() { const s = tags.filter(t => selected.has(t.id)).map(t => t.id); return s.length ? s : (cur ? [cur] : []); }
+const STYLE = { 1: 'Full', 2: '2-up', 4: '4-up', 6: '6-up' };
+// Full uses the selected tags or the one being viewed; multi-up layouts use selected tags only, never repeats
+function labelIds() { const s = tags.filter(t => selected.has(t.id)).map(t => t.id); return s.length ? s : (+LBL.per === 1 && cur ? [cur] : []); }
+// every spot on every label must be a different tag: the selection has to fill the layout exactly
+function labelProblem() {
+  const n = labelIds().length, per = +LBL.per, left = n % per;
+  if (per === 1) return '';
+  if (!n) return `Select ${per} different tags for the ${STYLE[per]} layout.`;
+  if (!left) return '';
+  return `The ${STYLE[per]} layout prints ${per} different tags per label. You have ${n} selected: add ${per - left} more` + (n > per ? ` or remove ${left}` : '') + '. Nothing prints until every spot has its own tag.';
+}
 function cells(per) {
   if (per === 2) return [[0, 0, 4, 3], [0, 3, 4, 3]];
   if (per === 4) return [[0, 0, 2, 3], [2, 0, 2, 3], [0, 3, 2, 3], [2, 3, 2, 3]];
@@ -859,32 +869,37 @@ async function withDpi(blob, dpi) {
 }
 function refreshLabel() {
   const ids = labelIds(), n = pageCount();
-  ['lPdf', 'lPng', 'lPrint'].forEach(k => { $(k).disabled = !ids.length; });
-  if (!ids.length) { $('lfig').innerHTML = '<span class="mute">Pick or select tags to lay out labels</span>'; $('lTitle').textContent = '4×6 label'; $('lMeta').textContent = ''; return; }
+  const bad = labelProblem(); $('lWarn').textContent = bad;
+  ['lPdf', 'lPng', 'lPrint'].forEach(k => { $(k).disabled = !ids.length || !!bad; });
+  if (!ids.length) { $('lfig').innerHTML = `<span class="mute">${+LBL.per === 1 ? 'Pick a tag to lay out its label' : 'Select tags to fill the layout'}</span>`; $('lTitle').textContent = '4×6 label'; $('lMeta').textContent = ''; return; }
   try { $('lfig').innerHTML = pageSVG(labelPages(1)[0], 'lbl'); } catch (e) { $('lfig').textContent = 'Preview failed: ' + e.message; }
   $('lTitle').textContent = ids.length === 1 ? ids[0] : `${ids.length} tags`;
   $('lMeta').textContent = [`${n} label${n > 1 ? 's' : ''} at 4 × 6 in`, `${LBL.per} per label`, selected.size ? 'selected tags' : 'current tag', n > 1 ? 'preview shows label 1' : ''].filter(Boolean).join('  ·  ');
   $('lPdf').textContent = `Download PDF (${n})`;
 }
-function labelName(ext) { const ids = labelIds(); return ids.length === 1 ? `${safeName(ids[0])} 4x6.${ext}` : `Labels ${safeName(ids[0])} to ${safeName(ids[ids.length - 1])} 4x6.${ext}`; }
+// file names say which tags and which style, so each style saves as its own file
+function rangeName(ids) { return ids.length === 1 ? safeName(ids[0]) : `${safeName(ids[0])} to ${safeName(ids[ids.length - 1])}`; }
+function labelName(ext) { return `${rangeName(labelIds())} ${STYLE[+LBL.per]}.${ext}`; }
 $('lPdf').onclick = async () => {
+  if (labelProblem()) { say(labelProblem()); return; }
   if (!window.jspdf) { say('The PDF library did not load: check the connection and reload the page.'); return; }
   const pg = labelPages(); if (!pg.length) return;
   try { const name = labelName('pdf'); if (await save(name, buildPdf(pg))) say(`Saved ${name}: ${pg.length} label${pg.length > 1 ? 's' : ''}, one 4 × 6 in page each.`); }
   catch (e) { say('Could not build the PDF: ' + e.message); }
 };
 $('lPng').onclick = async () => {
+  if (labelProblem()) { say(labelProblem()); return; }
   const pg = labelPages(), ids = labelIds(), per = +LBL.per, dpi = +LBL.dpi; if (!pg.length) return;
-  const nameOf = i => per === 1 ? `${safeName(ids[i])} 4x6` : `Label ${String(i + 1).padStart(2, '0')} ${safeName(ids[i * per])}`;
+  const nameOf = i => `${rangeName(ids.slice(i * per, i * per + per))} ${STYLE[per]}`;
   try {
     if (pg.length === 1) { const n = nameOf(0) + '.png'; if (await save(n, await withDpi(await pagePng(pg[0], dpi), dpi))) say(`Saved ${n} (${Math.round(4 * dpi)} × ${Math.round(6 * dpi)} px, ${dpi} dpi).`); return; }
     const zip = new JSZip();
     for (let i = 0; i < pg.length; i++) { say(`Drawing label ${i + 1} of ${pg.length}…`); zip.file(nameOf(i) + '.png', await withDpi(await pagePng(pg[i], dpi), dpi)); }
-    const name = labelName('zip').replace(' 4x6.zip', ' 4x6 PNG.zip');
+    const name = labelName('zip').replace(/\.zip$/, ' PNG.zip');
     if (await save(name, await zip.generateAsync({ type: 'blob' }))) say(`Saved ${name}: ${pg.length} PNG labels at ${dpi} dpi.`);
   } catch (e) { say('Could not draw the labels: ' + e.message); }
 };
-$('lPrint').onclick = () => { const pg = labelPages(); if (!pg.length) return; $('printArea').innerHTML = pg.map(p => pageSVG(p, 'ppg')).join(''); window.print(); };
+$('lPrint').onclick = () => { if (labelProblem()) { say(labelProblem()); return; } const pg = labelPages(); if (!pg.length) return; $('printArea').innerHTML = pg.map(p => pageSVG(p, 'ppg')).join(''); window.print(); };
 $('lPer').value = String(LBL.per); $('lDpi').value = String(LBL.dpi);
 $('lHead').checked = !!LBL.head; $('lInfo').checked = !!LBL.info; $('lCut').checked = !!LBL.cut;
 ['lPer', 'lDpi', 'lHead', 'lInfo', 'lCut'].forEach(k => $(k).addEventListener('change', () => {
