@@ -3,505 +3,727 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lumber Tags</title>
+<title>Tag STL Generator</title>
+<meta name="claude:search" content="A tool that turns a list of material tag IDs into 3D-printable STL files. Each tag is a plate with angled strap slots at both ends, a raised company name, a QR code that encodes the tag ID, and the ID printed underneath. Pick tags from the list, preview one, and download a single tag or a batch as a zip. Works like a label printer for 3D printed QR tags.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <style>
-  :root {
-    --bg: #eceee9;
-    --card: #ffffff;
-    --ink: #17241e;
-    --muted: #5d6b63;
-    --line: #cfd5cd;
-    --pine: #1c5a43;
-    --pine-dark: #123f2f;
-    --alert: #b3401a;
-    --ok-bg: #dcefe4;
-    --err-bg: #f8dfd5;
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0; background: var(--bg); color: var(--ink);
-    font-family: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 17px; line-height: 1.4;
-  }
-  header {
-    background: var(--pine-dark); color: #fff;
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 18px;
-  }
-  h1, h2 { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; margin: 0; letter-spacing: .01em; }
-  h1 { font-size: 28px; }
-  h2 { font-size: 24px; }
-  main { max-width: 720px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
-  button {
-    font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px;
-    border: 2px solid var(--pine); background: var(--pine); color: #fff;
-    padding: 14px 16px; min-height: 52px;
-  }
-  button.secondary { background: #fff; color: var(--pine); }
-  button.danger { background: #fff; color: var(--alert); border-color: var(--alert); }
-  button.small { min-height: 40px; padding: 8px 12px; font-size: 15px; }
-  button:disabled { opacity: .5; cursor: default; }
-  button:focus-visible, input:focus-visible { outline: 3px solid #e0a800; outline-offset: 2px; }
-  header button { background: transparent; border-color: #ffffff80; }
-  input[type=text] {
-    font: inherit; width: 100%; min-height: 52px; padding: 10px 12px;
-    border: 2px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
-  }
-  .row { display: flex; gap: 10px; }
-  .row > input { flex: 1; }
-  .stack { display: grid; gap: 12px; }
-  #scanBtn { width: 100%; font-size: 19px; }
-  #reader { margin-top: 12px; border-radius: 6px; overflow: hidden; }
-  .tagid { font-family: "Barlow Condensed", sans-serif; font-size: 34px; font-weight: 700; }
-  .muted { color: var(--muted); }
-  .seg { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .seg button { background: #fff; color: var(--ink); border-color: var(--line); }
-  .seg button[aria-pressed=true] { background: var(--pine); color: #fff; border-color: var(--pine); }
-  .seg button.danger { border-color: var(--alert); color: var(--alert); }
-  .seg button.danger:hover { background: var(--err-bg); }
-  .seg button.danger[aria-pressed=true] { background: var(--alert); border-color: var(--alert); color: #fff; }
-  .preview { width: 100%; max-height: 320px; object-fit: contain; border-radius: 6px; border: 1px solid var(--line); background: #f4f5f2; }
-  .confirmbox { padding: 12px 14px; border-radius: 6px; background: var(--ok-bg); border: 1px solid #a9d3bc; }
-  .confirmbox.out { background: var(--err-bg); border-color: #e3b5a2; }
-  label { font-weight: 600; display: block; margin-bottom: 6px; }
-  .facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 8px 0 0; }
-  .facts dt { color: var(--muted); }
-  .facts dd { margin: 0; font-weight: 600; }
-  .badge { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 15px; font-weight: 600; background: var(--ok-bg); color: var(--pine-dark); }
-  .badge.off { background: var(--err-bg); color: var(--alert); }
-  .badge.new { background: #e6e8e4; color: var(--muted); }
-  .tablewrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; min-width: 440px; }
-  th, td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
-  th:first-child, td:first-child { text-align: left; }
-  th { font-weight: 600; color: var(--muted); font-size: 15px; }
-  tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--ink); }
-  td.zero { color: #a3ada6; }
-  .combo { position: relative; }
-  .combo input { padding-right: 60px; }
-  .combo-toggle {
-    position: absolute; right: 4px; top: 4px; min-height: 44px; width: 48px; padding: 0;
-    background: transparent; color: var(--ink); border: 0; font-size: 18px;
-  }
-  #matList {
-    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5;
-    margin: 0; padding: 4px; list-style: none; background: #fff;
-    border: 2px solid var(--line); border-radius: 6px; max-height: 280px; overflow-y: auto;
-    box-shadow: 0 6px 18px rgba(0,0,0,.15);
-  }
-  #matList li { padding: 12px; min-height: 46px; border-radius: 4px; cursor: pointer; font-weight: 500; }
-  #matList li:hover { background: #eef2ee; }
-  #matList li[aria-selected=true] { background: var(--ok-bg); font-weight: 700; }
-  #matList li.none { color: var(--muted); cursor: default; }
-  #toast {
-    position: fixed; left: 12px; right: 12px; bottom: 12px; max-width: 696px; margin: 0 auto;
-    padding: 14px 16px; border-radius: 6px; font-weight: 600; display: none; z-index: 10;
-    border: 1px solid var(--line);
-  }
-  #toast.ok { background: var(--ok-bg); display: block; }
-  #toast.err { background: var(--err-bg); display: block; }
-  [hidden] { display: none !important; }
-  @media (prefers-reduced-motion: no-preference) { button { transition: background .12s; } }
+/* VOICE: shop-floor work tool, plain and quick. IDEA: a label printer's job ticket.
+   PICTURE: the tag itself, drawn large, live. COLOUR/TYPE: Big Red on white / charcoal, Barlow + Barlow Condensed.
+   LAYOUT: red job bar, then tag list beside a sticky preview; stacks preview-first on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f3,#141416);--card:light-dark(#fff,#1d1d21);--ink:light-dark(#1b1b1e,#ecebe8);--mute:light-dark(#6b6a68,#9d9b97);--line:light-dark(#e3e1dd,#303036);--red:#c8102e;--red2:light-dark(#a00c24,#ff4d63);--plate:light-dark(#ecebe8,#3a3a40);--plate2:light-dark(#dcdad6,#2e2e33);--raise:light-dark(#232326,#f3f2ee);--sel:light-dark(#fdecef,#3a1a20);--hole:light-dark(#2b2b30,#0b0b0d);--hole2:light-dark(#55555c,#232327)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--red2);outline-offset:2px}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+input,textarea{font-size:16px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 11px;width:100%}
+.mute{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
-<header>
-  <h1>Lumber Tags</h1>
-  <button class="small" id="refreshBtn" type="button">Refresh</button>
+
+<style>
+.bar{background:var(--red);color:#fff;padding:20px max(4vw,16px) 18px;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+.bar h1{font-size:clamp(32px,5vw,46px)}
+.bar p{margin:4px 0 0;opacity:.9}
+.src{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.src button{background:transparent;color:#fff;border-color:rgba(255,255,255,.55)}
+.dot{width:10px;height:10px;border-radius:50%;background:#fff;opacity:.5;flex:none}
+.dot.ok{background:#7dffa8;opacity:1}.dot.bad{background:#ffd166;opacity:1}
+</style>
+<header class="bar">
+  <div>
+    <h1>Tag STL Generator</h1>
+    <p id="company">Company name loads from your sheet</p>
+  </div>
+  <div class="src"><span class="dot" id="dot"></span><span id="srcText">Looking for your Google Sheet…</span><button id="reload" type="button">Reload sheet</button></div>
 </header>
 
-<main>
-  <section class="card stack" aria-label="Find a tag">
-    <button id="scanBtn" type="button">Scan QR tag</button>
-    <div id="reader" hidden></div>
-    <form id="manualForm" class="row" autocomplete="off">
-      <input type="text" id="tagInput" placeholder="Or type tag ID, e.g. BRE1126-01" autocapitalize="characters" spellcheck="false" aria-label="Tag ID">
-      <button type="submit" class="secondary">Look up</button>
-    </form>
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;padding:24px max(4vw,16px) 40px;max-width:1240px;margin:0 auto;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
+.prev{position:sticky;top:16px;padding:20px;display:grid;gap:14px}
+.prev .fig{display:grid;place-items:center;background:light-dark(#f0efec,#17171a);border-radius:10px;padding:18px;min-height:340px}
+.prev .fig{grid-template-columns:auto auto;gap:22px;align-items:end;justify-content:center}
+.prev svg.face{width:min(62vw,280px);height:auto;filter:drop-shadow(0 10px 16px rgba(0,0,0,.18))}
+.prev svg.side{width:auto;height:min(80vw,368px)}
+.prev figure{margin:0;display:grid;justify-items:center;gap:6px}
+.prev figcaption{font-size:13px;color:var(--mute)}
+.prev h2{font-size:30px}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.acts button{flex:1 1 180px}
+.note{font-size:14px;margin:0}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.prev{position:static;order:-1}}
+</style>
+<main class="main">
+  <section class="card prev" aria-label="Preview">
+    <div class="fig" id="fig"><span class="mute">Pick a tag to preview it</span></div>
+    <div>
+      <h2 id="pvId">No tag selected</h2>
+      <div class="meta mute" id="pvMeta"></div>
+      <p class="note warn" id="pvWarn" role="status"></p>
+    </div>
+    <div class="acts">
+      <button class="pri" id="dlOne" type="button" disabled>Download this tag</button>
+      <button id="dlSel" type="button" disabled>Download selected (0)</button>
+    </div>
+    <p class="note mute" id="dlNote"></p>
+    <p class="note" id="status" role="status" aria-live="polite"></p>
   </section>
 
-  <section id="panel" class="card" hidden aria-live="polite"></section>
-
-  <section class="card" aria-label="Current inventory">
-    <div class="row" style="justify-content:space-between;align-items:baseline;margin-bottom:8px">
-      <h2>Inventory</h2>
-      <span class="muted" id="invMeta"></span>
+<style>
+.list{padding:16px 16px 8px}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.tools input{flex:1 1 200px;width:auto}
+.tools .count{font-size:14px;white-space:nowrap}
+.rows{max-height:min(68vh,720px);overflow:auto;border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:light-dark(#faf9f7,#222227)}
+.row.cur{background:var(--sel);box-shadow:inset 4px 0 0 var(--red)}
+.row label{display:grid;place-items:center;height:48px;cursor:pointer}
+.row input{width:20px;height:20px;accent-color:var(--red)}
+.row .id{font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .sub{font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row button{min-height:40px;width:40px;padding:0;border:0;background:none;color:var(--red2);font-size:20px}
+.empty{padding:28px 8px;text-align:center}
+details{border-top:1px solid var(--line);padding:12px 4px}
+summary{cursor:pointer;font-weight:600;min-height:32px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+.grid label{font-size:13px;color:var(--mute);display:grid;gap:3px}
+.grid label.off{opacity:.45}
+.grid label.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);font-weight:600;min-height:44px}
+.grid label.chk input{width:22px;height:22px;accent-color:var(--red)}
+.warn{color:var(--red2);font-weight:600}
+.wide{grid-column:1/-1}
+</style>
+  <section class="card list" aria-label="Tags">
+    <div class="tools">
+      <input id="q" type="search" placeholder="Search tags, material, location" aria-label="Search tags">
+      <button id="selAll" type="button">Select shown</button>
+      <button id="selNone" type="button">Clear</button>
+      <span class="count mute" id="count">0 tags</span>
     </div>
-    <div class="tablewrap" id="inventory"><p class="muted">Loading…</p></div>
+    <div class="rows" id="rows"><div class="empty mute">Tags from your sheet will appear here.</div></div>
+
+    <details>
+      <summary>Add tag IDs by hand</summary>
+      <p class="note mute">One per line. Handy for a new batch that isn't in the sheet yet.</p>
+      <textarea id="manual" rows="4" placeholder="BRE1126-101&#10;BRE1126-102"></textarea>
+      <div class="acts" style="margin-top:10px"><button id="addManual" type="button">Add to list</button></div>
+    </details>
+
+    <details>
+      <summary>Tag design settings</summary>
+      <p class="note mute">Defaults match your Fusion 360 tag: 2 × 3 in, ¼ in thick, rounded front edge, and two 1 in strap slots angled 45° through the plate. With Auto-fit on, the ID, QR and company name stay inside the dashed printable area on the preview and shrink together when they would run into a slot. All sizes in mm; your changes are remembered in this browser.</p>
+      <div class="grid" id="settings"></div>
+      <div class="acts" style="margin-top:10px"><button id="resetSet" type="button">Reset to Fusion defaults</button></div>
+    </details>
+
+    <details id="conn">
+      <summary>Sheet connection</summary>
+      <div class="grid">
+        <label class="wide">Apps Script web app link (/exec)<input id="scriptUrl" inputmode="url"></label>
+        <label>Script access key<input id="key" type="password" autocomplete="off"></label>
+        
+        <label class="wide">Header text override (blank = use sheet)<input id="nameOverride"></label>
+      </div>
+      <p class="note mute">The link and key are saved in this browser only, never in the page. The company name and, when filled in, the "Banding Width (inch)" row come from the Company Info tab.</p>
+    </details>
   </section>
 </main>
 
-<div id="toast" role="status"></div>
-
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
-/* ====== SET THIS to your Apps Script Web app URL (ends in /exec) ====== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbx8g5THnLHxOEwJqDrQ_QpZ68Awp6h2i9vz3nobSf0YAa-TxRN3if6XroHnJg8TQNrZ/exec';
-/* ====================================================================== */
+/* Tag geometry engine: plate + raised header text + QR + ID text -> binary STL.
+   Works in browser (window.TagEngine) and Node (module.exports).
+   Frame: X = tag width, Y = tag height, Z = thickness (face up, print-ready). Units mm. */
+(function (root) {
+  'use strict';
 
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const short = loc => loc.replace(' Yard', '');
-
-let scanner = null;
-let current = null;      // { tag, materials, locations, removed }
-let pickedLocation = '';
-let pickedTo = '';
-let pickedMaterial = '';
-let photoData = '';
-const OUT_OPTIONS = ['Open']; // choices that take a unit out of inventory
-let toastTimer;
-
-function toast(msg, kind = 'ok') {
-  const t = $('toast');
-  t.textContent = msg;
-  t.className = kind;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = ''; }, kind === 'ok' ? 3500 : 6000);
-}
-
-async function get(params) {
-  const r = await fetch(API_URL + '?' + new URLSearchParams(params));
-  return r.json();
-}
-async function post(body) {
-  // text/plain keeps this a "simple" request so the browser skips the CORS preflight
-  const r = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body)
-  });
-  return r.json();
-}
-
-/* ---------- inventory ---------- */
-
-async function loadInventory() {
-  try {
-    const d = await get({ action: 'inventory' });
-    if (d.error) throw new Error(d.error);
-    renderInventory(d);
-  } catch (e) {
-    $('inventory').innerHTML = '<p class="muted">Could not load inventory. ' + esc(e.message) + '</p>';
-  }
-}
-
-function renderInventory(d) {
-  $('invMeta').textContent = d.grandTotal + ' units · ' + d.unassigned + ' tags unassigned';
-  if (!d.rows.length) {
-    $('inventory').innerHTML = '<p class="muted">Nothing in inventory yet. Scan a tag to assign the first unit.</p>';
-    return;
-  }
-  const head = d.locations.map(l => '<th>' + esc(short(l)) + '</th>').join('');
-  const body = d.rows.map(r =>
-    '<tr><td>' + esc(r.material) + '</td>' +
-    d.locations.map(l => '<td class="' + (r.counts[l] ? '' : 'zero') + '">' + r.counts[l] + '</td>').join('') +
-    '<td><strong>' + r.total + '</strong></td></tr>'
-  ).join('');
-  const foot = '<tr><td>Total</td>' + d.locations.map(l => '<td>' + d.totals[l] + '</td>').join('') +
-    '<td>' + d.grandTotal + '</td></tr>';
-  $('inventory').innerHTML =
-    '<table><thead><tr><th>Material</th>' + head + '<th>Total</th></tr></thead><tbody>' + body +
-    '</tbody><tfoot>' + foot + '</tfoot></table>';
-}
-
-/* ---------- scanning ---------- */
-
-async function stopScan() {
-  if (scanner) {
-    try { await scanner.stop(); scanner.clear(); } catch (_) {}
-    scanner = null;
-  }
-  $('reader').hidden = true;
-  $('scanBtn').textContent = 'Scan QR tag';
-}
-
-async function startScan() {
-  if (scanner) { return stopScan(); }
-  $('reader').hidden = false;
-  $('scanBtn').textContent = 'Stop camera';
-  scanner = new Html5Qrcode('reader');
-  try {
-    await scanner.start(
-      { facingMode: 'environment' },
-      { fps: 10, qrbox: { width: 240, height: 240 } },
-      text => { stopScan(); lookup(text); },
-      () => {}
-    );
-  } catch (e) {
-    await stopScan();
-    toast('Camera not available. Type the tag ID instead.', 'err');
-  }
-}
-
-/* ---------- tag lookup ---------- */
-
-async function lookup(raw) {
-  const id = String(raw || '').trim().toUpperCase();
-  if (!id) return;
-  $('tagInput').value = id;
-  try {
-    const d = await get({ action: 'tag', id });
-    if (d.error) throw new Error(d.error);
-    current = d;
-    pickedLocation = '';
-    pickedMaterial = '';
-    renderPanel();
-    $('panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } catch (e) {
-    $('panel').hidden = true;
-    toast(e.message, 'err');
-  }
-}
-
-function renderPanel() {
-  const { tag } = current;
-  const panel = $('panel');
-  panel.hidden = false;
-
-  if (tag.state === 'active') return renderActive(panel, tag);
-  renderAssign(panel, tag);
-}
-
-function renderAssign(panel, tag) {
-  const locs = current.locations.map(l =>
-    '<button type="button" data-loc="' + esc(l) + '" aria-pressed="' + (pickedLocation === l) + '">' + esc(l) + '</button>'
-  ).join('');
-
-  panel.innerHTML =
-    '<div class="stack">' +
-      '<div><span class="tagid">' + esc(tag.id) + '</span> ' +
-      '<span class="badge new">Unassigned</span>' +
-      '</div>' +
-      '<div><label for="matInput">Material on this unit</label>' +
-      '<div class="combo">' +
-        '<input type="text" id="matInput" role="combobox" aria-expanded="false" aria-controls="matList" placeholder="Tap to choose or type to filter" autocomplete="off" spellcheck="false">' +
-        '<button type="button" class="combo-toggle" id="matToggle" aria-label="Show all materials">&#9662;</button>' +
-        '<ul id="matList" role="listbox" hidden></ul>' +
-      '</div></div>' +
-      '<div><label>Where is it?</label><div class="seg" id="locSeg">' + locs + '</div></div>' +
-      '<button type="button" id="assignBtn">Assign tag to unit</button>' +
-      '<button type="button" class="secondary" id="cancelBtn">Cancel</button>' +
-    '</div>';
-
-  $('locSeg').addEventListener('click', e => {
-    const b = e.target.closest('button[data-loc]');
-    if (!b) return;
-    pickedLocation = b.dataset.loc;
-    [...$('locSeg').children].forEach(x => x.setAttribute('aria-pressed', x === b));
-  });
-  setupCombo(current.materials);
-  if (pickedMaterial) $('matInput').value = pickedMaterial;
-  $('cancelBtn').onclick = closePanel;
-  $('assignBtn').onclick = doAssign;
-}
-
-function setupCombo(materials) {
-  const input = $('matInput'), list = $('matList'), toggle = $('matToggle');
-  const low = v => v.trim().toLowerCase();
-  const exact = () => materials.find(m => low(m) === low(input.value));
-
-  function show(forceAll) {
-    const q = low(input.value);
-    // Once a full material is chosen (or nothing typed), show the whole list so neighbors are one tap away
-    const items = (forceAll || !q || exact()) ? materials : materials.filter(m => low(m).includes(q));
-    const chosen = exact();
-    list.innerHTML = items.length
-      ? items.map(m => '<li role="option" data-v="' + esc(m) + '"' + (m === chosen ? ' aria-selected="true"' : '') + '>' + esc(m) + '</li>').join('')
-      : '<li class="none">No match on the Materials list</li>';
-    list.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
-    const sel = list.querySelector('[aria-selected="true"]');
-    if (sel) sel.scrollIntoView({ block: 'nearest' });
-  }
-  function hide() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); }
-
-  input.addEventListener('focus', () => { input.select(); show(false); });
-  input.addEventListener('click', () => show(false));
-  input.addEventListener('input', () => show(false));
-  input.addEventListener('blur', hide);
-  input.addEventListener('keydown', e => {
-    if (e.key === 'Escape') hide();
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const first = list.querySelector('li[data-v]');
-      if (!list.hidden && first && !exact()) { input.value = first.dataset.v; }
-      hide();
-    }
-  });
-
-  // mousedown + preventDefault keeps focus in the input so blur doesn't close the list before the tap registers
-  list.addEventListener('mousedown', e => {
-    e.preventDefault();
-    const li = e.target.closest('li[data-v]');
-    if (li) { input.value = li.dataset.v; hide(); }
-  });
-  toggle.addEventListener('mousedown', e => {
-    e.preventDefault();
-    if (list.hidden) { input.focus(); show(true); } else { hide(); }
-  });
-}
-
-function renderActive(panel, tag) {
-  const others = current.locations.filter(l => l !== tag.location);
-  const moves = others.map(l => '<button type="button" data-to="' + esc(l) + '" aria-pressed="false">' + esc(short(l)) + '</button>').join('');
-  const outs = OUT_OPTIONS.map(r => '<button type="button" class="danger" data-to="' + esc(r) + '" aria-pressed="false">' + esc(r) + '</button>').join('');
-  pickedTo = '';
-
-  panel.innerHTML =
-    '<div class="stack">' +
-      '<div><span class="tagid">' + esc(tag.id) + '</span> <span class="badge">In stock</span>' +
-      '<dl class="facts"><dt>Material</dt><dd>' + esc(tag.material) + '</dd><dt>Location</dt><dd>' + esc(tag.location) + '</dd></dl></div>' +
-      '<div><label>Move this unit to</label><div class="seg" id="moveSeg">' + moves + '</div></div>' +
-      '<div><label>Take out of inventory</label><div class="seg" id="outSeg">' + outs + '</div></div>' +
-      '<div class="confirmbox" id="confirmBox" hidden></div>' +
-      '<button type="button" id="confirmBtn" disabled>Confirm change</button>' +
-      '<button type="button" class="secondary" id="cancelBtn">Cancel</button>' +
-    '</div>';
-
-  const handler = e => {
-    const b = e.target.closest('button[data-to]');
-    if (!b) return;
-    pickedTo = b.dataset.to;
-    panel.querySelectorAll('button[data-to]').forEach(x => x.setAttribute('aria-pressed', x === b));
-    const gone = OUT_OPTIONS.includes(pickedTo);
-    $('confirmBox').hidden = false;
-    $('confirmBox').className = 'confirmbox' + (gone ? ' out' : '');
-    $('confirmBox').innerHTML = gone
-      ? 'Take <strong>' + esc(tag.material) + '</strong> out of inventory (' + esc(pickedTo) + ')?'
-      : 'Move <strong>' + esc(tag.material) + '</strong> from ' + esc(tag.location) + ' to <strong>' + esc(pickedTo) + '</strong>?';
-    $('confirmBtn').disabled = false;
+  const DEFAULTS = {
+    width: 50.8, height: 76.2, thickness: 6.35, fillet: 1.27,
+    raise: 0.635, embed: 0.2,            // raised features sink 0.2 mm into the plate so slicers merge them
+    textSize: 6.35,                       // font size (mm); cap height ~ 0.716 * size
+    headerBaseline: 51.45, headerPitch: 6.95,
+    qrSize: 25.0, qrBottom: 24.4, qrEcc: 'M',
+    idBaseline: 18.0, sideMargin: 3.0,
+    // auto layout: keep everything inside the printable area between the slot openings
+    autoLayout: 1, clearance: 1.0, gapIdQr: 1.8, gapQrHeader: 0.8,
+    // strap slots: 45° channels through the plate near each end (0 width = no slots)
+    strapWidth: 25.4,       // slot width across the tag (banding width)
+    slotBack: 6.35,         // back-face opening starts this far from the end
+    slotFrontTop: 12.7,     // front-face opening ends this far from the end
+    slotFlat: 1.27,         // flat where the angled walls meet the faces
+    curveSegs: 6,
   };
-  $('moveSeg').addEventListener('click', handler);
-  $('outSeg').addEventListener('click', handler);
-  $('confirmBtn').onclick = () => { if (pickedTo) doMove(pickedTo); };
-  $('cancelBtn').onclick = closePanel;
-}
 
-function closePanel() {
-  $('panel').hidden = true;
-  current = null;
-  $('tagInput').value = '';
-}
+  // ---------- triangle sink ----------
+  function Mesh() { this.t = []; }
+  Mesh.prototype.tri = function (a, b, c) { this.t.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); };
+  Mesh.prototype.quad = function (a, b, c, d) { this.tri(a, b, c); this.tri(a, c, d); };
 
-/* ---------- actions ---------- */
+  // ---------- plate with rounded front edges ----------
+  const ARC = 8;
+  // box x0..x1, y0..y1, z 0..T, front (z=T) edges rounded on the sides flagged in f = {l, r, b, t}
+  function roundedBlock(m, x0, x1, y0, y1, T, r, f) {
+    const rings = [[0, 0], [T - r, 0]];       // [z, inset]
+    if (r > 0) for (let k = 1; k <= ARC; k++) { const a = k / ARC * Math.PI / 2; rings.push([T - r + r * Math.sin(a), r * (1 - Math.cos(a))]); }
+    const R = rings.map(([z, i]) => [[x0 + (f.l ? i : 0), y0 + (f.b ? i : 0), z], [x1 - (f.r ? i : 0), y0 + (f.b ? i : 0), z],
+                                     [x1 - (f.r ? i : 0), y1 - (f.t ? i : 0), z], [x0 + (f.l ? i : 0), y1 - (f.t ? i : 0), z]]);
+    const b = R[0]; m.quad(b[0], b[3], b[2], b[1]);                 // back (normal -Z)
+    for (let k = 0; k < R.length - 1; k++) {
+      const lo = R[k], hi = R[k + 1];
+      for (let j = 0; j < 4; j++) { const j2 = (j + 1) % 4; m.quad(lo[j], lo[j2], hi[j2], hi[j]); }
+    }
+    const t = R[R.length - 1]; m.quad(t[0], t[1], t[2], t[3]);      // front (normal +Z)
+  }
+  // closed prism along X from a (y, z) profile; profile must be CCW in (y, z)
+  function prismX(m, x0, x1, prof, earcut) {
+    const flat = []; prof.forEach(p => flat.push(p[0], p[1]));
+    const tr = earcut(flat);
+    for (let i = 0; i < tr.length; i += 3) {
+      let a = prof[tr[i]], b = prof[tr[i + 1]], c = prof[tr[i + 2]];
+      if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) < 0) [b, c] = [c, b];
+      m.tri([x1, a[0], a[1]], [x1, b[0], b[1]], [x1, c[0], c[1]]);
+      m.tri([x0, a[0], a[1]], [x0, c[0], c[1]], [x0, b[0], b[1]]);
+    }
+    for (let i = 0; i < prof.length; i++) {
+      const p = prof[i], q = prof[(i + 1) % prof.length];
+      m.quad([x0, p[0], p[1]], [x0, q[0], q[1]], [x1, q[0], q[1]], [x1, p[0], p[1]]);
+    }
+  }
+  // side profiles (y = height, z = depth) of the three bars between the slots
+  function slotProfiles(P) {
+    const H = P.height, T = P.thickness, r = Math.min(P.fillet, T), f = Math.min(P.slotFlat, T), sb = P.slotBack, st = P.slotFrontTop, run = T - f;
+    const yd = Math.max(sb - run, r);                       // where the lower wall meets the front face
+    const end = [[0, 0], [sb, 0], [sb, f], [yd, T]];
+    if (yd > r + 1e-6) end.push([r, T]);
+    for (let k = 1; k <= ARC; k++) { const a = k / ARC * Math.PI / 2; end.push([r - r * Math.sin(a), T - r + r * Math.cos(a)]); }
+    const bottom = end;                                     // CCW
+    const top = end.map(([y, z]) => [H - y, z]).reverse(); // mirrored -> reverse to stay CCW
+    const mid = [[st + run, 0], [H - st - run, 0], [H - st, run], [H - st, T], [st, T], [st, run]];
+    return { bottom, mid, top };
+  }
+  function slotSpan(P) {
+    const w = Math.min(P.strapWidth, P.width - 2 * Math.max(P.fillet, 1));
+    return w > 0.5 ? [P.width / 2 - w / 2, P.width / 2 + w / 2] : null;
+  }
+  function plate(m, P, earcut) {
+    const W = P.width, H = P.height, T = P.thickness, r = Math.min(P.fillet, T, W / 2, H / 2);
+    const s = slotSpan(P);
+    if (!s) return roundedBlock(m, 0, W, 0, H, T, r, { l: 1, r: 1, b: 1, t: 1 });
+    // solid side blocks + three bars across the middle; bars overlap the blocks slightly so slicers fuse them
+    roundedBlock(m, 0, s[0], 0, H, T, r, { l: 1, r: 0, b: 1, t: 1 });
+    roundedBlock(m, s[1], W, 0, H, T, r, { l: 0, r: 1, b: 1, t: 1 });
+    const pr = slotProfiles(Object.assign({}, P, { fillet: r })), e = 0.02;
+    for (const k of ['bottom', 'mid', 'top']) prismX(m, s[0] - e, s[1] + e, pr[k], earcut);
+  }
 
-function doAssign() {
-  const typed = $('matInput').value.trim();
-  if (!typed) return toast('Choose a material', 'err');
-  const match = current.materials.find(m => m.toLowerCase() === typed.toLowerCase());
-  if (!match) return toast('"' + typed + '" is not on the Materials list. Pick one from the list.', 'err');
-  if (!pickedLocation) return toast('Choose a location', 'err');
-  pickedMaterial = match;
-  photoData = '';
-  renderPhotoStep();
-}
+  // ---------- extrude polygons (outer CCW + holes) ----------
+  function area(c) { let s = 0; for (let i = 0, n = c.length; i < n; i++) { const p = c[i], q = c[(i + 1) % n]; s += p[0] * q[1] - q[0] * p[1]; } return s / 2; }
+  function inside(pt, c) {
+    let ins = false;
+    for (let i = 0, j = c.length - 1; i < c.length; j = i++) {
+      const [xi, yi] = c[i], [xj, yj] = c[j];
+      if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) ins = !ins;
+    }
+    return ins;
+  }
+  // contours -> [{outer, holes}] using nesting depth (font-winding independent)
+  function groupContours(contours, earcut) {
+    contours = contours.filter(c => c.length >= 3 && Math.abs(area(c)) > 1e-6);
+    const info = contours.map((c, i) => {
+      const parents = contours.map((d, j) => j !== i && Math.abs(area(d)) > Math.abs(area(c)) && inside(c[0], d) ? j : -1).filter(j => j >= 0);
+      return { c, depth: parents.length, parents };
+    });
+    const shapes = [];
+    info.forEach((o, i) => {
+      if (o.depth % 2 === 0) { const outer = area(o.c) < 0 ? o.c.slice().reverse() : o.c; shapes.push({ idx: i, outer, holes: [] }); }
+    });
+    info.forEach((o) => {
+      if (o.depth % 2 === 1) {
+        // immediate parent = the containing contour with depth = o.depth-1
+        const pi = o.parents.find(j => info[j].depth === o.depth - 1);
+        const s = shapes.find(s => s.idx === pi);
+        if (s) s.holes.push(area(o.c) > 0 ? o.c.slice().reverse() : o.c);
+      }
+    });
+    return shapes;
+  }
+  function extrude(m, shapes, z0, z1, earcut) {
+    for (const s of shapes) {
+      const flat = [], holeIdx = [];
+      const all = [s.outer, ...s.holes];
+      all.forEach((c, k) => { if (k) holeIdx.push(flat.length / 2); c.forEach(p => flat.push(p[0], p[1])); });
+      const pts = all.flat();
+      const tris = earcut(flat, holeIdx, 2);
+      for (let i = 0; i < tris.length; i += 3) {
+        const a = pts[tris[i]], b = pts[tris[i + 1]], c = pts[tris[i + 2]];
+        // earcut output orientation varies; force top +Z
+        const cr = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        const [A, B, C] = cr >= 0 ? [a, b, c] : [a, c, b];
+        m.tri([A[0], A[1], z1], [B[0], B[1], z1], [C[0], C[1], z1]);
+        m.tri([A[0], A[1], z0], [C[0], C[1], z0], [B[0], B[1], z0]);
+      }
+      // walls: outer CCW, holes CW -> outward normals via (p->q) with interior on the left
+      for (const c of all) for (let i = 0; i < c.length; i++) {
+        const p = c[i], q = c[(i + 1) % c.length];
+        m.quad([p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]);
+      }
+    }
+  }
 
-function compressImage(file, maxEdge = 1600, quality = 0.72) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.naturalWidth * scale);
-      c.height = Math.round(img.naturalHeight * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', quality));
+  // ---------- text ----------
+  function textContours(font, text, size, segs) {
+    const path = font.getPath(text, 0, 0, size);
+    const contours = []; let cur = null, last = null;
+    const push = (x, y) => { const p = [x, -y]; if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-4) { cur.push(p); last = p; } };
+    for (const c of path.commands) {
+      if (c.type === 'M') { if (cur && cur.length) contours.push(cur); cur = []; last = null; push(c.x, c.y); }
+      else if (c.type === 'L') push(c.x, c.y);
+      else if (c.type === 'Q') { const x0 = last[0], y0 = -last[1]; for (let k = 1; k <= segs; k++) { const t = k / segs, u = 1 - t; push(u * u * x0 + 2 * u * t * c.x1 + t * t * c.x, u * u * y0 + 2 * u * t * c.y1 + t * t * c.y); } }
+      else if (c.type === 'C') { const x0 = last[0], y0 = -last[1]; for (let k = 1; k <= segs; k++) { const t = k / segs, u = 1 - t; push(u*u*u*x0 + 3*u*u*t*c.x1 + 3*u*t*t*c.x2 + t*t*t*c.x, u*u*u*y0 + 3*u*u*t*c.y1 + 3*u*t*t*c.y2 + t*t*t*c.y); } }
+      else if (c.type === 'Z') { if (cur && cur.length) contours.push(cur); cur = null; last = null; }
+    }
+    if (cur && cur.length) contours.push(cur);
+    contours.forEach(c => { const a = c[0], b = c[c.length - 1]; if (c.length > 1 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-4) c.pop(); });
+    return contours;
+  }
+  function textWidth(font, text, size) { return font.getAdvanceWidth(text, size); }
+  function inkBounds(contours) {
+    let x0 = Infinity, x1 = -Infinity; contours.forEach(c => c.forEach(p => { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); })); return [x0, x1];
+  }
+  // place text centered on cx (by ink), baseline at y; shrinks to fit maxW
+  function placeText(font, text, size, cx, baseline, maxW, segs) {
+    let cs = textContours(font, text, size, segs), [a, b] = inkBounds(cs);
+    if (b - a > maxW) { size *= maxW / (b - a); cs = textContours(font, text, size, segs); [a, b] = inkBounds(cs); }
+    const dx = cx - (a + b) / 2;
+    return { size, contours: cs.map(c => c.map(p => [p[0] + dx, p[1] + baseline])) };
+  }
+  function wrapWords(font, text, size, maxW) {
+    const words = String(text).trim().split(/\s+/).filter(Boolean), lines = [];
+    let line = '';
+    for (const w of words) { const t = line ? line + ' ' + w : w; if (!line || textWidth(font, t, size) <= maxW) line = t; else { lines.push(line); line = w; } }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  // ---------- QR ----------
+  function qrMatrix(qrcode, text, ecc) {
+    const q = qrcode(0, ecc || 'M'); q.addData(String(text), 'Byte'); q.make();
+    const n = q.getModuleCount(), M = [];
+    for (let r = 0; r < n; r++) { M.push([]); for (let c = 0; c < n; c++) M[r].push(q.isDark(r, c)); }
+    return M;
+  }
+  function box(m, xa, ya, xb, yb, z0, z1) {
+    const p = (x, y, z) => [x, y, z];
+    m.quad(p(xa, ya, z1), p(xb, ya, z1), p(xb, yb, z1), p(xa, yb, z1));
+    m.quad(p(xa, ya, z0), p(xa, yb, z0), p(xb, yb, z0), p(xb, ya, z0));
+    m.quad(p(xa, ya, z0), p(xb, ya, z0), p(xb, ya, z1), p(xa, ya, z1));
+    m.quad(p(xb, yb, z0), p(xa, yb, z0), p(xa, yb, z1), p(xb, yb, z1));
+    m.quad(p(xa, yb, z0), p(xa, ya, z0), p(xa, ya, z1), p(xa, yb, z1));
+    m.quad(p(xb, ya, z0), p(xb, yb, z0), p(xb, yb, z1), p(xb, ya, z1));
+  }
+  // Each run of dark modules in a row becomes one closed box; runs overlap the row below by a
+  // hair so the slicer fuses them into one solid (no corner-only contacts).
+  function qrMesh(m, M, x0, y0, size, z0, z1) {
+    const n = M.length, s = size / n, ov = Math.min(0.02, s * 0.05);
+    for (let r = 0; r < n; r++) {
+      let c = 0;
+      while (c < n) {
+        if (!M[r][c]) { c++; continue; }
+        let e = c; while (e < n && M[r][e]) e++;
+        const yb = y0 + size - r * s, ya = yb - s;          // row 0 at top
+        box(m, x0 + c * s, (r < n - 1 ? ya - ov : ya), x0 + e * s, yb, z0, z1);
+        c = e;
+      }
+    }
+  }
+
+  // ---------- STL ----------
+  function toSTL(tris, name) {
+    const n = tris.length / 9, buf = new ArrayBuffer(84 + n * 50), dv = new DataView(buf);
+    const hdr = ('Tag generator ' + (name || '')).slice(0, 79);
+    for (let i = 0; i < hdr.length; i++) dv.setUint8(i, hdr.charCodeAt(i) & 0x7f);
+    dv.setUint32(80, n, true);
+    let o = 84;
+    for (let i = 0; i < tris.length; i += 9) {
+      const ax = tris[i], ay = tris[i+1], az = tris[i+2], bx = tris[i+3], by = tris[i+4], bz = tris[i+5], cx = tris[i+6], cy = tris[i+7], cz = tris[i+8];
+      let nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      [nx, ny, nz, ax, ay, az, bx, by, bz, cx, cy, cz].forEach(v => { dv.setFloat32(o, v, true); o += 4; });
+      dv.setUint16(o, 0, true); o += 2;
+    }
+    return buf;
+  }
+
+  // ---------- main ----------
+  // libs: {font (opentype Font), qrcode (qrcode-generator fn), earcut}
+  // 2D layout of the face: shared by the STL builder and the on-screen preview
+  // Printable area of the face: the solid band between the two slot openings (or inside the
+  // rounded edge when there are no slots), less a clearance, and the side margins.
+  function printArea(P) {
+    const r = Math.min(P.fillet, P.thickness, P.width / 2, P.height / 2);
+    const end = slotSpan(P) ? Math.max(P.slotFrontTop, r) : r;
+    const lo = end + P.clearance, hi = P.height - end - P.clearance;
+    const x0 = Math.max(P.sideMargin, r), x1 = P.width - x0;
+    return { x0, x1, y0: lo, y1: Math.max(lo, hi) };
+  }
+  function yInk(contours) {
+    let a = Infinity, b = -Infinity; contours.forEach(c => c.forEach(p => { a = Math.min(a, p[1]); b = Math.max(b, p[1]); }));
+    return a <= b ? [a, b] : [0, 0];
+  }
+  const shiftY = (t, dy) => ({ size: t.size, contours: t.contours.map(c => c.map(p => [p[0], p[1] + dy])) });
+
+  // Auto layout: ID, QR and header lines stacked bottom to top and centred in the printable area.
+  // When they don't fit, text size, QR size and line spacing shrink together until they do.
+  function autoLayout(id, company, libs, P) {
+    const A = printArea(P), cx = (A.x0 + A.x1) / 2, maxW = A.x1 - A.x0, bandH = A.y1 - A.y0;
+    const hasHead = !!(company && String(company).trim());
+    const q0 = Math.min(P.qrSize, maxW);
+    const stack = k => {
+      const s = P.textSize * k, q = q0 * k, pitch = Math.max(P.headerPitch * k, s * 1.05);  // lines never crowd as text grows
+      const idT = placeText(libs.font, String(id), s, cx, 0, maxW, P.curveSegs);
+      const head = hasHead ? wrapWords(libs.font, company, s, maxW).map((ln, j, arr) =>
+        placeText(libs.font, ln, s, cx, (arr.length - 1 - j) * pitch, maxW, P.curveSegs)) : [];
+      const [ib, itp] = yInk(idT.contours);
+      let hb = 0, ht = 0;
+      if (head.length) [hb, ht] = yInk(head.flatMap(t => t.contours));
+      const gaps = P.gapIdQr + (head.length ? P.gapQrHeader : 0);
+      return { s, q, idT, head, ib, itp, hb, total: (itp - ib) + q + gaps + (ht - hb) };
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that photo. Try again.')); };
-    img.src = url;
+    // largest scale (up to the set sizes) that fits; shrinking can rewrap the header onto fewer lines
+    let res = stack(1);
+    if (res.total > bandH + 1e-6) {
+      let lo = 0.02, hi = 1, best = stack(lo);
+      for (let i = 0; i < 18; i++) { const mid = (lo + hi) / 2, r = stack(mid); if (r.total <= bandH) { lo = mid; best = r; } else hi = mid; }
+      res = best;
+    }
+    const { s, q, idT, head, ib, itp, hb, total } = res;
+    const y0 = A.y0 + Math.max(0, (bandH - total) / 2);
+    const texts = head.map(t => shiftY(t, y0 + (itp - ib) + P.gapIdQr + q + P.gapQrHeader - hb));
+    texts.push(shiftY(idT, y0 - ib));
+    const qrY = y0 + (itp - ib) + P.gapIdQr;
+    const fits = total <= bandH + 1e-3;
+    const minText = Math.min(s, ...texts.map(t => t.size));
+    return { texts, qrSize: q, qrY, cx, area: A, fit: { textSize: s, minText, qrSize: q, scaled: s < P.textSize - 1e-6 || q < P.qrSize - 1e-6, fits } };
+  }
+
+  function layoutFace(id, company, libs, opts) {
+    const P = Object.assign({}, DEFAULTS, opts || {});
+    if (P.autoLayout) {
+      const a = autoLayout(id, company, libs, P);
+      const M = qrMatrix(libs.qrcode, id, P.qrEcc);
+      return { P, texts: a.texts, qr: { M, x: a.cx - a.qrSize / 2, y: a.qrY, size: a.qrSize }, area: a.area, fit: a.fit };
+    }
+    const cx = P.width / 2, maxW = P.width - 2 * P.sideMargin;
+    const texts = [];
+    if (company && String(company).trim()) {
+      const lines = wrapWords(libs.font, company, P.textSize, maxW);
+      lines.forEach((ln, k) => {
+        const base = P.headerBaseline + (lines.length - 1 - k) * P.headerPitch;
+        texts.push(placeText(libs.font, ln, P.textSize, cx, base, maxW, P.curveSegs));
+      });
+    }
+    texts.push(placeText(libs.font, String(id), P.textSize, cx, P.idBaseline, maxW, P.curveSegs));
+    const M = qrMatrix(libs.qrcode, id, P.qrEcc);
+    return { P, texts, qr: { M, x: cx - P.qrSize / 2, y: P.qrBottom, size: P.qrSize }, area: printArea(P), fit: null };
+  }
+
+  function buildTag(id, company, libs, opts) {
+    const L = layoutFace(id, company, libs, opts), P = L.P;
+    const m = new Mesh();
+    plate(m, P, libs.earcut);
+    const z0 = P.thickness - P.embed, z1 = P.thickness + P.raise;
+    for (const t of L.texts) extrude(m, groupContours(t.contours, libs.earcut), z0, z1, libs.earcut);
+    qrMesh(m, L.qr.M, L.qr.x, L.qr.y, L.qr.size, z0, z1);
+    return { tris: m.t, stl: toSTL(m.t, id), qr: L.qr.M, triCount: m.t.length / 9, layout: L };
+  }
+
+  const api = { DEFAULTS, buildTag, layoutFace, printArea, slotProfiles, slotSpan, toSTL, qrMatrix };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TagEngine = api;
+})(typeof self !== 'undefined' ? self : this);
+
+</script>
+<script>
+{
+const FONT_B64 = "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";
+const $ = id => document.getElementById(id);
+const store = { get(k, d) { try { const v = localStorage.getItem('tagGen.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem('tagGen.' + k, JSON.stringify(v)); } catch (e) {} } };
+
+const SRC_DEFAULT = { scriptUrl: '', key: '', sheetId: '', tagRange: 'Tags!A2:E1001', infoRange: "'Company Info'!A1:E20", nameOverride: '' };
+const FIELDS = [
+  ['autoLayout', 'Auto-fit text and QR between the slots', 'check'],
+  ['width', 'Plate width'], ['height', 'Plate height'], ['thickness', 'Plate thickness'], ['fillet', 'Front edge round'],
+  ['raise', 'Raised height'], ['textSize', 'Text size (max)'], ['qrSize', 'QR size (max)'], ['headerPitch', 'Header line spacing'],
+  ['sideMargin', 'Side margin'], ['clearance', 'Clearance from slots', 'auto'], ['gapIdQr', 'Gap ID to QR', 'auto'], ['gapQrHeader', 'Gap QR to header', 'auto'],
+  ['qrBottom', 'QR bottom edge', 'manual'], ['idBaseline', 'ID text baseline', 'manual'], ['headerBaseline', 'Header bottom line', 'manual'],
+  ['strapWidth', 'Strap slot width (0 = none)'], ['slotBack', 'Slot back opening from end'], ['slotFrontTop', 'Slot front opening to'], ['slotFlat', 'Slot wall flat'],
+];
+let settings = Object.assign({}, TagEngine.DEFAULTS, store.get('settings', {}));
+let src = Object.assign({}, SRC_DEFAULT, store.get('src', {})); delete src.nameCell;
+let sheetStrap = 0;   // mm, from the sheet's Banding Width row
+let tags = [], company = store.get('company', ''), cur = null, filter = '';
+const selected = new Set();
+let font = null, mcp = null, downloads = null, inClaude = !!(window.claude && window.claude.use);
+
+function opts() { return (sheetStrap > 0 && !('strapWidth' in diff())) ? Object.assign({}, settings, { strapWidth: sheetStrap }) : settings; }
+function libs() { return { font, qrcode: window.qrcode, earcut: window.earcut }; }
+function headerText() { return (src.nameOverride || '').trim() || company; }
+function say(msg) { $('status').textContent = msg; }
+function setSrc(text, state) { $('srcText').textContent = text; $('dot').className = 'dot' + (state ? ' ' + state : ''); }
+
+/* ---------- font ---------- */
+try {
+  const bin = atob(FONT_B64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  font = opentype.parse(u8.buffer);
+} catch (e) { say('Could not load the tag font: ' + e.message); }
+
+/* ---------- settings UI ---------- */
+function buildSettings() {
+  $('settings').innerHTML = FIELDS.map(([k, l, t]) => t === 'check'
+    ? `<label class="wide chk"><input type="checkbox" data-k="${k}"> ${l}</label>`
+    : `<label data-mode="${t || ''}">${l}<input type="number" step="0.01" inputmode="decimal" data-k="${k}"></label>`).join('');
+  $('settings').querySelectorAll('input').forEach(inp => {
+    const k = inp.dataset.k;
+    if (inp.type === 'checkbox') {
+      inp.checked = !!settings[k];
+      inp.addEventListener('change', () => { settings[k] = inp.checked ? 1 : 0; store.set('settings', diff()); modeFields(); preview(); });
+      return;
+    }
+    inp.value = settings[k];
+    inp.addEventListener('change', () => { const v = parseFloat(inp.value); if (isFinite(v) && v >= 0) { settings[k] = v; store.set('settings', diff()); preview(); } else inp.value = settings[k]; });
+  });
+  modeFields();
+}
+// in auto-fit the manual position boxes do nothing, and the other way round
+function modeFields() {
+  const auto = !!settings.autoLayout;
+  $('settings').querySelectorAll('label[data-mode]').forEach(l => {
+    const m = l.dataset.mode, off = (m === 'manual' && auto) || (m === 'auto' && !auto);
+    l.classList.toggle('off', off); l.querySelector('input').disabled = off;
   });
 }
+function diff() { const o = {}; for (const [k] of FIELDS) if (settings[k] !== TagEngine.DEFAULTS[k]) o[k] = settings[k]; return o; }
+$('resetSet').onclick = () => { settings = Object.assign({}, TagEngine.DEFAULTS); store.set('settings', {}); buildSettings(); preview(); };
+for (const k of ['scriptUrl', 'key', 'sheetId', 'tagRange', 'infoRange', 'nameOverride']) {
+  if (!$(k)) continue;
+  $(k).value = src[k];
+  $(k).addEventListener('change', () => { src[k] = $(k).value.trim(); store.set('src', src); if (k === 'nameOverride') { showCompany(); preview(); } else if (k !== 'tagRange' && k !== 'infoRange' || mcp) loadSheet(); });
+}
 
-function renderPhotoStep() {
-  const tag = current.tag;
-  $('panel').innerHTML =
-    '<div class="stack">' +
-      '<div><span class="tagid">' + esc(tag.id) + '</span>' +
-      '<dl class="facts"><dt>Material</dt><dd>' + esc(pickedMaterial) + '</dd><dt>Location</dt><dd>' + esc(pickedLocation) + '</dd></dl></div>' +
-      '<div><label>Photo of the sawmill tag</label>' +
-      '<p class="muted" style="margin:0">Take a clear photo of the sawmill tag on this unit. The tag is assigned when the photo saves.</p></div>' +
-      '<img id="photoPreview" class="preview" alt="Sawmill tag photo preview" hidden>' +
-      '<input type="file" id="photoInput" accept="image/*" capture="environment" hidden>' +
-      '<button type="button" id="takeBtn">Take photo</button>' +
-      '<button type="button" id="saveBtn" disabled>Save photo and assign</button>' +
-      '<button type="button" class="secondary" id="backBtn">Back</button>' +
-    '</div>';
+/* ---------- list ---------- */
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+function shown() { const f = filter.toLowerCase(); return f ? tags.filter(t => [t.id, t.material, t.location, t.status].join(' ').toLowerCase().includes(f)) : tags; }
+function renderList() {
+  const list = shown();
+  $('count').textContent = `${list.length} of ${tags.length} tags · ${selected.size} selected`;
+  if (!tags.length) { $('rows').innerHTML = '<div class="empty mute">No tags yet. Reload the sheet or add IDs by hand.</div>'; return updateButtons(); }
+  $('rows').innerHTML = list.map(t => {
+    const sub = [t.material, t.location, t.status].filter(Boolean).join(' · ') || (t.manual ? 'Added by hand' : 'Not assigned yet');
+    return `<div class="row${t.id === cur ? ' cur' : ''}" data-id="${esc(t.id)}"><label title="Select"><input type="checkbox"${selected.has(t.id) ? ' checked' : ''} aria-label="Select ${esc(t.id)}"></label>` +
+      `<div><div class="id">${esc(t.id)}</div><div class="sub">${esc(sub)}</div></div>` +
+      `<button type="button" class="one" title="Download ${esc(t.id)}" aria-label="Download ${esc(t.id)}">⤓</button></div>`;
+  }).join('') || '<div class="empty mute">No tags match.</div>';
+  updateButtons();
+}
+$('rows').addEventListener('click', e => {
+  const row = e.target.closest('.row'); if (!row) return;
+  const id = row.dataset.id;
+  if (e.target.closest('label')) { if (e.target.tagName === 'INPUT') { e.target.checked ? selected.add(id) : selected.delete(id); renderList(); } return; }
+  if (e.target.closest('button.one')) { downloadTags([id]); return; }
+  cur = id; renderList(); preview();
+});
+$('q').addEventListener('input', () => { filter = $('q').value.trim(); renderList(); });
+$('selAll').onclick = () => { shown().forEach(t => selected.add(t.id)); renderList(); };
+$('selNone').onclick = () => { selected.clear(); renderList(); };
+$('addManual').onclick = () => {
+  const ids = $('manual').value.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+  let n = 0; for (const id of ids) if (!tags.some(t => t.id === id)) { tags.push({ id, manual: true }); n++; }
+  $('manual').value = ''; if (!cur && tags.length) cur = tags[0].id;
+  renderList(); preview(); say(n ? `Added ${n} tag${n > 1 ? 's' : ''}.` : 'Those IDs are already in the list.');
+};
+function updateButtons() {
+  $('dlOne').disabled = !cur || !font;
+  $('dlOne').textContent = cur ? `Download ${cur}` : 'Download this tag';
+  $('dlSel').disabled = !selected.size || !font;
+  $('dlSel').textContent = `Download selected (${selected.size})`;
+}
 
-  $('takeBtn').onclick = () => $('photoInput').click();
-  $('photoInput').onchange = async e => {
-    const f = e.target.files[0];
-    if (!f) return;
-    try {
-      const dataUrl = await compressImage(f);
-      photoData = dataUrl.split(',')[1];
-      $('photoPreview').src = dataUrl;
-      $('photoPreview').hidden = false;
-      $('takeBtn').textContent = 'Retake photo';
-      $('takeBtn').className = 'secondary';
-      $('saveBtn').disabled = false;
-    } catch (err) {
-      toast(err.message, 'err');
+/* ---------- preview ---------- */
+function inkY(cs) { let a = Infinity, b = -Infinity; cs.forEach(c => c.forEach(p => { a = Math.min(a, p[1]); b = Math.max(b, p[1]); })); return a <= b ? [a, b] : [0, 0]; }
+function pathD(contours) { return contours.map(c => 'M' + c.map(p => p[0].toFixed(3) + ' ' + p[1].toFixed(3)).join('L') + 'Z').join(''); }
+function preview() {
+  updateButtons();
+  if (!cur || !font) return;
+  let L;
+  try { L = TagEngine.layoutFace(cur, headerText(), libs(), opts()); } catch (e) { $('fig').textContent = 'Preview failed: ' + e.message; return; }
+  const P = L.P, r = Math.min(P.fillet, P.width / 2, P.height / 2), q = L.qr, n = q.M.length, s = q.size / n;
+  let qr = '';
+  q.M.forEach((row, i) => { let c = 0; while (c < n) { if (!row[c]) { c++; continue; } let e = c; while (e < n && row[e]) e++; qr += `<rect x="${(q.x + c * s).toFixed(3)}" y="${(q.y + q.size - (i + 1) * s).toFixed(3)}" width="${((e - c) * s + 0.01).toFixed(3)}" height="${(s + 0.01).toFixed(3)}"/>`; c = e; } });
+  const span = TagEngine.slotSpan(P), pr = TagEngine.slotProfiles(Object.assign({}, P, { fillet: r }));
+  let holes = '', side = '';
+  if (span) {
+    const yd = Math.max(P.slotBack - (P.thickness - P.slotFlat), r), w = span[1] - span[0];
+    holes = [[yd, P.slotFrontTop], [P.height - P.slotFrontTop, P.height - yd]].map(([a, b]) =>
+      `<rect x="${span[0]}" y="${a}" width="${w}" height="${b - a}" fill="var(--hole)"/><rect x="${span[0]}" y="${a}" width="${w}" height="${(b - a) * 0.45}" fill="var(--hole2)"/>`).join('');
+  }
+  // cutaway through the middle of the tag: height up, thickness to the right (front face on the right)
+  const T = P.thickness, rz = P.raise, prof = span ? [pr.bottom, pr.mid, pr.top] : [[[0, 0], [P.height, 0], [P.height, T], [0, T]]];
+  side = `<svg class="side" viewBox="-1 -1 ${T + rz + 2} ${P.height + 2}" aria-label="Side cutaway"><g transform="translate(0 ${P.height}) scale(1 -1)">` +
+    prof.map(pl => `<path d="M${pl.map(([y, z]) => z.toFixed(3) + ' ' + y.toFixed(3)).join('L')}Z" fill="var(--plate2)" stroke="var(--mute)" stroke-width=".3"/>`).join('') +
+    [...L.texts.map(t => inkY(t.contours)), [q.y, q.y + q.size]]
+      .map(([a, b]) => `<rect x="${T}" y="${a}" width="${rz}" height="${b - a}" fill="var(--raise)"/>`).join('') + '</g></svg>';
+  $('fig').innerHTML = `<svg class="face" viewBox="0 0 ${P.width} ${P.height}" role="img" aria-label="Tag ${esc(cur)}"><g transform="translate(0 ${P.height}) scale(1 -1)">` +
+    `<rect width="${P.width}" height="${P.height}" fill="var(--plate2)"/><rect x="${r}" y="${r}" width="${P.width - 2 * r}" height="${P.height - 2 * r}" fill="var(--plate)"/>${holes}` +
+    (L.area ? `<rect x="${L.area.x0}" y="${L.area.y0}" width="${L.area.x1 - L.area.x0}" height="${L.area.y1 - L.area.y0}" fill="none" stroke="var(--red2)" stroke-width=".3" stroke-dasharray="1.2 .9" opacity=".7"/>` : '') +
+    `<g fill="var(--raise)" fill-rule="evenodd">${L.texts.map(t => `<path d="${pathD(t.contours)}"/>`).join('')}${qr}</g></g></svg>` +
+    `<figure>${side}<figcaption>Side</figcaption></figure>`;
+  $('pvId').textContent = cur;
+  const t = tags.find(t => t.id === cur) || {};
+  const shrunk = L.texts.some(x => x.size < P.textSize - 1e-6), sw = span ? (span[1] - span[0]) / 25.4 : 0;
+  const F = L.fit, minText = F ? F.minText : Math.min(...L.texts.map(x => x.size)), module = q.size / n, warns = [];
+  if (minText < 2.5) warns.push(`text is ${minText.toFixed(1)} mm tall and may not print cleanly`);
+  if (module < 0.8) warns.push(`QR squares are ${module.toFixed(2)} mm and may not scan reliably`);
+  if (!F) { const A = L.area; let out = q.y < A.y0 - .01 || q.y + q.size > A.y1 + .01; L.texts.forEach(t => { const [a, b] = inkY(t.contours); if (a < A.y0 - .01 || b > A.y1 + .01) out = true; }); if (out) warns.push('something runs into a slot opening: turn on Auto-fit or move it'); }
+  $('pvWarn').textContent = warns.length ? 'Check: ' + warns.join('; ') + '.' : '';
+  $('pvMeta').textContent = [`${(P.width / 25.4).toFixed(2)} × ${(P.height / 25.4).toFixed(2)} in`, `QR ${n}×${n} → "${cur}"`, span ? `strap slots ${sw.toFixed(2)} in${sheetStrap > 0 && !('strapWidth' in diff()) ? ' (from sheet)' : ''}` : 'no strap slots', F && F.scaled ? `auto-fit: text ${F.textSize.toFixed(1)} mm, QR ${F.qrSize.toFixed(1)} mm` : (F ? 'auto-fit' : 'manual layout'), shrunk && !(F && F.scaled) ? 'long text narrowed to fit' : '', t.material, t.location].filter(Boolean).join('  ·  ');
+}
+
+/* ---------- downloads ---------- */
+function safeName(id) { return String(id).replace(/[^\w.\- ]+/g, '_'); }
+function anchorSave(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+async function save(name, blob) {
+  if (inClaude) {
+    if (!downloads) { say('Downloads are not available in this view. Open the page in claude.ai or host it on your own site.'); return false; }
+    try { await downloads.save({ filename: name, data: blob }); return true; }
+    catch (e) { say(e && e.code === 'declined' ? 'Download cancelled.' : 'Download failed: ' + (e && (e.message || e.code))); return false; }
+  }
+  anchorSave(name, blob); return true;
+}
+async function downloadTags(ids) {
+  if (!font || !ids.length) return;
+  const head = headerText(), zipOnly = inClaude;          // Claude's viewer saves .zip, not .stl
+  try {
+    if (ids.length === 1 && !zipOnly) {
+      const r = TagEngine.buildTag(ids[0], head, libs(), opts());
+      if (await save(safeName(ids[0]) + '.stl', new Blob([r.stl], { type: 'model/stl' }))) say(`Saved ${ids[0]}.stl`);
+      return;
     }
-    e.target.value = '';
-  };
-  $('saveBtn').onclick = doAssignWithPhoto;
-  $('backBtn').onclick = () => { photoData = ''; renderPanel(); };
+    const zip = new JSZip();
+    for (let i = 0; i < ids.length; i++) {
+      say(`Building ${ids[i]} (${i + 1} of ${ids.length})…`);
+      zip.file(safeName(ids[i]) + '.stl', TagEngine.buildTag(ids[i], head, libs(), opts()).stl);
+      if (i % 5 === 4) await new Promise(r => setTimeout(r));
+    }
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    const name = ids.length === 1 ? safeName(ids[0]) + '.zip' : `Tags ${safeName(ids[0])} to ${safeName(ids[ids.length - 1])}.zip`;
+    if (await save(name, blob)) say(`Saved ${name}: ${ids.length} STL file${ids.length > 1 ? 's' : ''}, one per tag.`);
+  } catch (e) { say('Could not build the tags: ' + e.message); }
 }
+$('dlOne').onclick = () => cur && downloadTags([cur]);
+$('dlSel').onclick = () => downloadTags(tags.filter(t => selected.has(t.id)).map(t => t.id));
 
-async function doAssignWithPhoto() {
-  if (!photoData) return toast('Take a photo of the sawmill tag first', 'err');
-  const tag = current.tag;
-  const buttons = document.querySelectorAll('#panel button');
-  buttons.forEach(b => b.disabled = true);
-  $('saveBtn').textContent = 'Saving…';
-  try {
-    const d = await post({ action: 'assign', id: tag.id, material: pickedMaterial, location: pickedLocation, photo: photoData });
-    if (d.error) throw new Error(d.error);
-    toast(tag.id + ' assigned: ' + d.tag.material + ' at ' + d.tag.location + ' (photo saved)');
-    photoData = '';
-    closePanel();
-    loadInventory();
-  } catch (e) {
-    toast(e.message, 'err');
-    buttons.forEach(b => b.disabled = false);
-    $('saveBtn').textContent = 'Save photo and assign';
+/* ---------- sheet ---------- */
+function showCompany() { const h = headerText(); $('company').textContent = h ? 'Header: ' + h : 'No company name yet: set it in Sheet connection'; }
+function readInfo(rows) {
+  let name = '', strap = 0;
+  for (const r of rows || []) for (let i = 0; i + 1 < r.length; i++) {
+    const k = String(r[i] || ''), v = String(r[i + 1] ?? '').trim();
+    if (/company\s*name/i.test(k) && v && !name) name = v;
+    if (/band(ing)?\s*width/i.test(k) && v && !strap) { const x = parseFloat(v); if (x > 0) strap = /mm/i.test(k + v) ? x : x * 25.4; }
   }
+  return { name, strap };
 }
-
-async function doMove(to) {
-  const tag = current.tag;
-  document.querySelectorAll('#panel button').forEach(b => b.disabled = true);
+function rowsToTags(values) {
+  const out = [], seen = new Set();
+  for (const r of values || []) { const id = String(r[0] ?? '').trim(); if (!id || /^tag id$/i.test(id) || seen.has(id)) continue; seen.add(id); out.push({ id, material: r[2] || '', location: r[3] || '', status: r[4] || '' }); }
+  return out;
+}
+function applySheet(newTags, name, how) {
+  const manual = tags.filter(t => t.manual && !newTags.some(n => n.id === t.id));
+  tags = newTags.concat(manual); if (name) { company = name; store.set('company', name); }
+  if (!cur || !tags.some(t => t.id === cur)) cur = tags[0] ? tags[0].id : null;
+  for (const id of [...selected]) if (!tags.some(t => t.id === id)) selected.delete(id);
+  setSrc(`${newTags.length} tags · ${how}`, 'ok'); showCompany(); renderList(); preview();
+}
+function mcpErr(e) {
+  const c = e && e.code;
+  if (c === 'server_not_connected' || c === 'selection_required') return 'Add the Google Sheets connector in claude.ai Settings → Connectors';
+  if (c === 'needs_reauth') return 'Reconnect Google Sheets in claude.ai Settings → Connectors';
+  if (c === 'approval_required' || c === 'not_in_manifest') return 'Allow Google Sheets for this page, then Reload sheet';
+  if (c === 'tool_error') return 'The sheet answered with an error: check the ID and ranges';
+  return 'Could not reach Google Sheets' + (e && e.message ? ': ' + e.message : '');
+}
+async function viaMcp() {
+  const get = async range => { const r = await mcp.callTool('Google Sheets', 'get_values', { spreadsheetId: src.sheetId, range }, { cache: false }); const p = r.payload || {}; return p.values || (p.content && p.content.values) || []; };
+  const [vals, info] = await Promise.all([get(src.tagRange), get(src.infoRange).catch(() => [])]);
+  const I = readInfo(info); sheetStrap = I.strap;
+  applySheet(rowsToTags(vals), I.name, 'Google Sheets, ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+}
+function parseCSV(t) { const rows = []; let row = [], f = '', q = false; for (let i = 0; i < t.length; i++) { const ch = t[i]; if (q) { if (ch === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; } else if (ch === '"') q = true; else if (ch === ',') { row.push(f); f = ''; } else if (ch === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (ch !== '\r') f += ch; } if (f || row.length) { row.push(f); rows.push(row); } return rows; }
+async function viaScript() {   // your tracker's Apps Script: needs the "labels" action in Code.gs
+  const u = src.scriptUrl.trim(); if (!/^https:\/\/script\.google\.com\//.test(u)) throw new Error('no script');
+  const res = await fetch(u + (u.includes('?') ? '&' : '?') + 'action=labels' + (src.key ? '&key=' + encodeURIComponent(src.key) : '')); const j = await res.json();
+  if (j.error) throw new Error(j.error);
+  const I = readInfo(j.info); sheetStrap = I.strap;
+  const t = []; const seen = new Set();
+  for (const r of j.tags || []) { const id = String(r.id || '').trim(); if (id && !seen.has(id)) { seen.add(id); t.push({ id, material: r.material || '', location: r.location || '', status: r.status || '' }); } }
+  applySheet(t, I.name, 'tracker script, ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+}
+async function viaCsv() {   // GitHub Pages / own site: needs the sheet shared "Anyone with the link can view"
+  const m = src.tagRange.match(/^'?(.*?)'?!(.+)$/), n = src.infoRange.match(/^'?(.*?)'?!(.+)$/);
+  const url = (sheet, range) => `https://docs.google.com/spreadsheets/d/${encodeURIComponent(src.sheetId)}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(sheet)}&range=${encodeURIComponent(range)}`;
+  const res = await fetch(url(m ? m[1] : 'Tags', m ? m[2] : 'A2:E1001')); if (!res.ok) throw new Error('HTTP ' + res.status);
+  const vals = parseCSV(await res.text());
+  let name = ''; try { const r2 = await fetch(url(n ? n[1] : 'Company Info', n ? n[2] : 'A1:E20')); const I = readInfo(parseCSV(await r2.text())); name = I.name; sheetStrap = I.strap; } catch (e) {}
+  applySheet(rowsToTags(vals), name, 'shared sheet link');
+}
+async function loadSheet() {
+  if (!mcp && !inClaude && !src.scriptUrl && !src.sheetId) { setSrc('Not connected yet: paste the Apps Script link and access key under Sheet connection.', 'bad'); $('conn').open = true; return; }
+  setSrc('Reading your sheet…'); $('reload').disabled = true;
   try {
-    const d = await post({ action: 'move', id: tag.id, to });
-    if (d.error) throw new Error(d.error);
-    const gone = OUT_OPTIONS.includes(to);
-    toast(gone ? tag.id + ' removed from inventory (' + to + ')' : tag.id + ' moved to ' + to);
-    closePanel();
-    loadInventory();
-  } catch (e) {
-    toast(e.message, 'err');
-    document.querySelectorAll('#panel button').forEach(b => b.disabled = false);
-  }
+    if (mcp) await viaMcp();
+    else if (!inClaude && src.scriptUrl) {
+      try { await viaScript(); }
+      catch (e) {
+        const m = String(e && e.message || e);
+        setSrc(/not authorized/i.test(m) ? 'Script found, but the access key does not match LABELS_KEY in the script.'
+             : /unknown action/i.test(m) ? 'The script is missing the labels action: update Code.gs and redeploy.'
+             : /no script/.test(m) ? 'That does not look like an Apps Script /exec link.'
+             : 'Could not reach the script: ' + m, 'bad');
+        $('conn').open = true;
+      }
+    }
+    else if (!inClaude) await viaCsv();
+    else setSrc('Google Sheets is not available in this view. Add IDs by hand.', 'bad');
+  } catch (e) { setSrc(mcp ? mcpErr(e) : 'Sheet not reachable. Add the "labels" action to your tracker script, or add IDs by hand.', 'bad'); }
+  $('reload').disabled = false;
 }
+$('reload').onclick = loadSheet;
 
-/* ---------- wire up ---------- */
-
-$('scanBtn').addEventListener('click', startScan);
-$('manualForm').addEventListener('submit', e => { e.preventDefault(); stopScan(); lookup($('tagInput').value); });
-$('refreshBtn').addEventListener('click', loadInventory);
-
-if (API_URL.startsWith('PASTE')) {
-  $('inventory').innerHTML = '<p class="muted">Set API_URL at the top of index.html to your Apps Script Web app URL.</p>';
+/* ---------- start ---------- */
+buildSettings(); showCompany(); renderList();
+if (inClaude) {
+  $('dlNote').textContent = "In Claude, each download comes as a .zip holding one .stl per tag. Hosted on your own site, single tags save as plain .stl.";
+  window.claude.use('downloads').then(d => { downloads = d; if (!d) $('dlNote').textContent = 'Downloads are not available in this view.'; }).catch(() => {});
+  window.claude.use('mcp').then(m => { mcp = m; loadSheet(); }).catch(() => loadSheet());
 } else {
-  loadInventory();
+  $('dlNote').textContent = 'Single tags save as .stl; several at once come as one .zip with a separate .stl per tag.';
+  loadSheet();
+}
 }
 </script>
 </body>
