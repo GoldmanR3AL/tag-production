@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tag STL Generator</title>
-<meta name="claude:search" content="A tool that turns a list of material tag IDs into 3D-printable STL files. Each tag is a plate with angled strap slots at both ends, a raised company name, a QR code that encodes the tag ID, and the ID printed underneath. Pick tags from the list, preview one, and download a single tag or a batch as a zip. Works like a label printer for 3D printed QR tags.">
+<meta name="claude:search" content="A tool that turns a list of material tag IDs into 3D-printable STL files. Each tag is a plate with angled strap slots at both ends, a raised company name, a QR code that encodes the tag ID, and the ID printed underneath. Pick tags from the list, preview one, and download a single tag or a batch as a zip. Works like a label printer for 3D printed QR tags. It also lays the same tags out on 4 by 6 inch thermal label paper (1, 2, 4 or 6 per label) as a PDF, PNG images or a direct print.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -60,10 +60,21 @@ input,textarea{font-size:16px;border:1px solid var(--line);background:var(--card
 .acts{display:flex;gap:10px;flex-wrap:wrap}
 .acts button{flex:1 1 180px}
 .note{font-size:14px;margin:0}
+.mode{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--bg)}
+.mode button{flex:1;border:0;background:none;min-height:40px}
+.mode button[aria-pressed=true]{background:var(--red);color:#fff}
+.pane{display:grid;gap:14px}.pane[hidden]{display:none}
+.prev .fig.lfig{grid-template-columns:auto}
+svg.lbl{width:min(56vw,230px);height:auto;border-radius:4px;box-shadow:0 8px 18px rgba(0,0,0,.2)}
+.prev select{font-size:16px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 11px;width:100%;min-height:44px}
+#printArea{display:none}
+@media print{@page{size:4in 6in;margin:0}html,body{background:#fff}body>*:not(#printArea){display:none!important}#printArea{display:block}.ppg{display:block;width:4in;height:6in;break-after:page}.ppg:last-child{break-after:auto}}
 @media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.prev{position:static;order:-1}}
 </style>
 <main class="main">
   <section class="card prev" aria-label="Preview">
+    <div class="mode" role="group" aria-label="Output"><button type="button" data-m="stl" aria-pressed="true">3D tag (STL)</button><button type="button" data-m="label" aria-pressed="false">4×6 thermal label</button></div>
+    <div id="stlPane" class="pane">
     <div class="fig" id="fig"><span class="mute">Pick a tag to preview it</span></div>
     <div>
       <h2 id="pvId">No tag selected</h2>
@@ -75,6 +86,20 @@ input,textarea{font-size:16px;border:1px solid var(--line);background:var(--card
       <button id="dlSel" type="button" disabled>Download selected (0)</button>
     </div>
     <p class="note mute" id="dlNote"></p>
+    </div>
+    <div id="lblPane" class="pane" hidden>
+      <div class="fig lfig" id="lfig"><span class="mute">Pick or select tags to lay out labels</span></div>
+      <div><h2 id="lTitle">4×6 label</h2><div class="meta mute" id="lMeta"></div></div>
+      <div class="grid">
+        <label>Tags per label<select id="lPer"><option value="1">1 · full 4 × 6 in</option><option value="2">2 · 4 × 3 in each</option><option value="4">4 · 2 × 3 in each (tag size)</option><option value="6">6 · 2 × 2 in each</option></select></label>
+        <label>PNG resolution<select id="lDpi"><option value="203">203 dpi (most 4×6 printers)</option><option value="300">300 dpi</option></select></label>
+        <label class="wide chk"><input type="checkbox" id="lHead"> Print company name</label>
+        <label class="wide chk"><input type="checkbox" id="lInfo"> Print material and location</label>
+        <label class="wide chk"><input type="checkbox" id="lCut"> Dashed cut lines between tags</label>
+      </div>
+      <div class="acts"><button class="pri" id="lPdf" type="button" disabled>Download PDF</button><button id="lPrint" type="button" disabled>Print</button><button id="lPng" type="button" disabled>PNG for FlashLabel</button></div>
+      <p class="note mute" id="lNote"></p>
+    </div>
     <p class="note" id="status" role="status" aria-live="polite"></p>
   </section>
 
@@ -129,20 +154,24 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
     <details id="conn">
       <summary>Sheet connection</summary>
       <div class="grid">
-        <label class="wide">Apps Script web app link (/exec)<input id="scriptUrl" inputmode="url"></label>
+        <label class="wide">Apps Script web app URL (used on your own site)<input id="scriptUrl" inputmode="url"></label>
         <label>Script access key<input id="key" type="password" autocomplete="off"></label>
-        
+        <label class="wide">Spreadsheet ID<input id="sheetId"></label>
+        <label>Tag list range<input id="tagRange"></label>
+        <label>Company info range<input id="infoRange"></label>
         <label class="wide">Header text override (blank = use sheet)<input id="nameOverride"></label>
       </div>
       <p class="note mute">The link and key are saved in this browser only, never in the page. The company name and, when filled in, the "Banding Width (inch)" row come from the Company Info tab.</p>
     </details>
   </section>
 </main>
+<div id="printArea"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/earcut@2.2.4/dist/earcut.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script>
 /* Tag geometry engine: plate + raised header text + QR + ID text -> binary STL.
    Works in browser (window.TagEngine) and Node (module.exports).
@@ -462,7 +491,7 @@ const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem('tagGen.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
                 set(k, v) { try { localStorage.setItem('tagGen.' + k, JSON.stringify(v)); } catch (e) {} } };
 
-const SRC_DEFAULT = { scriptUrl: '', key: '', sheetId: '', tagRange: 'Tags!A2:E1001', infoRange: "'Company Info'!A1:E20", nameOverride: '' };
+const SRC_DEFAULT = { scriptUrl: 'https://script.google.com/macros/s/AKfycbx8g5THnLHxOEwJqDrQ_QpZ68Awp6h2i9vz3nobSf0YAa-TxRN3if6XroHnJg8TQNrZ/exec', key: '', sheetId: '1r42Tm6ZSfxkRY3qvF3XJOdwy24A3Jv121_oMiWj0gYM', tagRange: 'Tags!A2:E1001', infoRange: "'Company Info'!A1:E20", nameOverride: '' };
 const FIELDS = [
   ['autoLayout', 'Auto-fit text and QR between the slots', 'check'],
   ['width', 'Plate width'], ['height', 'Plate height'], ['thickness', 'Plate thickness'], ['fillet', 'Front edge round'],
@@ -474,7 +503,7 @@ const FIELDS = [
 let settings = Object.assign({}, TagEngine.DEFAULTS, store.get('settings', {}));
 let src = Object.assign({}, SRC_DEFAULT, store.get('src', {})); delete src.nameCell;
 let sheetStrap = 0;   // mm, from the sheet's Banding Width row
-let tags = [], company = store.get('company', ''), cur = null, filter = '';
+let tags = [], company = store.get('company', 'Big Red Engineering'), cur = null, filter = '';
 const selected = new Set();
 let font = null, mcp = null, downloads = null, inClaude = !!(window.claude && window.claude.use);
 
@@ -560,6 +589,7 @@ function updateButtons() {
   $('dlOne').textContent = cur ? `Download ${cur}` : 'Download this tag';
   $('dlSel').disabled = !selected.size || !font;
   $('dlSel').textContent = `Download selected (${selected.size})`;
+  if (mode === 'label') refreshLabel();
 }
 
 /* ---------- preview ---------- */
@@ -714,8 +744,167 @@ async function loadSheet() {
 }
 $('reload').onclick = loadSheet;
 
+/* ---------- 4x6 thermal labels ---------- */
+// Page = 4 x 6 in portrait. All label geometry in inches from the top-left corner.
+const LBL = Object.assign({ per: 1, dpi: 203, info: 0, head: 1, cut: 1 }, store.get('label', {}));
+let mode = store.get('mode', 'stl') === 'label' ? 'label' : 'stl';
+const LFONT = 'Arial, Helvetica, sans-serif', mctx = document.createElement('canvas').getContext('2d');
+function emW(s) { mctx.font = `bold 100px ${LFONT}`; return mctx.measureText(s).width / 100; }
+// text centred on cx, fitted to maxW wide and a block bh tall starting at top
+function txt(s, cx, top, maxW, bh) {
+  const size = Math.max(0.03, Math.min(bh / 0.75, maxW / (emW(s) || 1)));
+  return { s, x: cx, y: top + (bh + 0.716 * size) / 2, size };
+}
+function labelIds() { const s = tags.filter(t => selected.has(t.id)).map(t => t.id); return s.length ? s : (cur ? [cur] : []); }
+function cells(per) {
+  if (per === 2) return [[0, 0, 4, 3], [0, 3, 4, 3]];
+  if (per === 4) return [[0, 0, 2, 3], [2, 0, 2, 3], [0, 3, 2, 3], [2, 3, 2, 3]];
+  if (per === 6) { const c = []; for (let r = 0; r < 3; r++) for (let k = 0; k < 2; k++) c.push([k * 2, r * 2, 2, 2]); return c; }
+  return [[0, 0, 4, 6]];
+}
+function cutLines(per) {
+  if (per === 2) return [[0, 3, 4, 3]];
+  if (per === 4) return [[2, 0, 2, 6], [0, 3, 4, 3]];
+  if (per === 6) return [[2, 0, 2, 6], [0, 2, 4, 2], [0, 4, 4, 4]];
+  return [];
+}
+function layoutCell(id, [x, y, w, h]) {
+  const p = Math.min(w, h) * 0.07, X = x + p, Y = y + p, W = w - 2 * p, H = h - 2 * p;
+  const t = tags.find(t => t.id === id) || {};
+  const head = LBL.head ? headerText() : '', info = LBL.info ? [t.material, t.location].filter(Boolean).join(' · ') : '';
+  const M = TagEngine.qrMatrix(window.qrcode, id, 'M'), out = { texts: [], qr: null };
+  if (w / h <= 1.15) {                     // stacked: name, QR, ID, info
+    const g = H * 0.035, hH = head ? H * 0.085 : 0, iH = H * 0.13, fH = info ? H * 0.065 : 0;
+    const gaps = g * ((head ? 1 : 0) + 1 + (info ? 1 : 0)), q = Math.min(W, H - hH - iH - fH - gaps), cx = X + W / 2;
+    let yy = Y + (H - (hH + q + iH + fH + gaps)) / 2;
+    if (head) { out.texts.push(txt(head, cx, yy, W, hH)); yy += hH + g; }
+    out.qr = { x: cx - q / 2, y: yy, size: q, M }; yy += q + g;
+    out.texts.push(txt(id, cx, yy, W, iH)); yy += iH + g;
+    if (info) out.texts.push(txt(info, cx, yy, W, fH));
+  } else {                                 // side by side: QR left, text right
+    const q = Math.min(H, W * 0.48), gx = W * 0.05, tx = X + q + gx, tw = W - q - gx, cx = tx + tw / 2;
+    out.qr = { x: X, y: Y + (H - q) / 2, size: q, M };
+    const g = H * 0.06, hH = head ? H * 0.14 : 0, iH = H * 0.24, fH = info ? H * 0.11 : 0;
+    const gaps = g * ((head ? 1 : 0) + (info ? 1 : 0));
+    let yy = Y + (H - (hH + iH + fH + gaps)) / 2;
+    if (head) { out.texts.push(txt(head, cx, yy, tw, hH)); yy += hH + g; }
+    out.texts.push(txt(id, cx, yy, tw, iH)); yy += iH + g;
+    if (info) out.texts.push(txt(info, cx, yy, tw, fH));
+  }
+  return out;
+}
+function labelPages(limit) {
+  const ids = labelIds(), per = +LBL.per, cs = cells(per), pages = [];
+  for (let i = 0; i < ids.length && (!limit || pages.length < limit); i += per)
+    pages.push({ items: ids.slice(i, i + per).map((id, k) => layoutCell(id, cs[k])), cuts: per > 1 && LBL.cut ? cutLines(per) : [] });
+  return pages;
+}
+function pageCount() { return Math.ceil(labelIds().length / +LBL.per); }
+// QR keeps one module of white around it inside its box
+function qrRuns(q, fn) {
+  const n = q.M.length, m = q.size / (n + 2);
+  q.M.forEach((row, i) => { let c = 0; while (c < n) { if (!row[c]) { c++; continue; } let e = c; while (e < n && row[e]) e++; fn(q.x + (c + 1) * m, q.y + (i + 1) * m, (e - c) * m, m); c = e; } });
+}
+function pageSVG(pg, cls) {
+  let s = '';
+  for (const it of pg.items) {
+    qrRuns(it.qr, (x, y, w, h) => { s += `<rect x="${x.toFixed(4)}" y="${y.toFixed(4)}" width="${(w + 0.002).toFixed(4)}" height="${(h + 0.002).toFixed(4)}"/>`; });
+    for (const t of it.texts) s += `<text x="${t.x.toFixed(4)}" y="${t.y.toFixed(4)}" font-size="${t.size.toFixed(4)}">${esc(t.s)}</text>`;
+  }
+  const cut = pg.cuts.map(([a, b, c, d]) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`).join('');
+  return `<svg class="${cls}" viewBox="0 0 4 6" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4 by 6 label"><rect width="4" height="6" fill="#fff"/>` +
+    `<g stroke="#000" stroke-width=".01" stroke-dasharray=".06 .06">${cut}</g><g fill="#000" font-family="${LFONT}" font-weight="700" text-anchor="middle" shape-rendering="crispEdges">${s}</g></svg>`;
+}
+function buildPdf(pages) {
+  const doc = new window.jspdf.jsPDF({ unit: 'in', format: [4, 6], orientation: 'portrait', compress: true });
+  pages.forEach((pg, i) => {
+    if (i) doc.addPage([4, 6], 'portrait');
+    doc.setFillColor(0, 0, 0); doc.setTextColor(0, 0, 0); doc.setFont('helvetica', 'bold');
+    for (const it of pg.items) {
+      qrRuns(it.qr, (x, y, w, h) => doc.rect(x, y, w + 0.002, h + 0.002, 'F'));
+      for (const t of it.texts) { doc.setFontSize(t.size * 72); doc.text(t.s, t.x, t.y, { align: 'center' }); }
+    }
+    if (pg.cuts.length) { doc.setDrawColor(0); doc.setLineWidth(0.01); doc.setLineDashPattern([0.06, 0.06], 0); pg.cuts.forEach(([a, b, c, d]) => doc.line(a, b, c, d)); doc.setLineDashPattern([], 0); }
+  });
+  return doc.output('blob');
+}
+// raster label: QR snapped to whole printer dots, then forced to pure black/white for the thermal head
+async function pagePng(pg, dpi) {
+  const c = document.createElement('canvas'); c.width = Math.round(4 * dpi); c.height = Math.round(6 * dpi);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000';
+  for (const it of pg.items) {
+    const q = it.qr, n = q.M.length, m = Math.max(1, Math.floor(q.size * dpi / (n + 2)));
+    const ox = Math.round((q.x + q.size / 2) * dpi - m * n / 2), oy = Math.round((q.y + q.size / 2) * dpi - m * n / 2);
+    q.M.forEach((row, i) => row.forEach((d, j) => { if (d) x.fillRect(ox + j * m, oy + i * m, m, m); }));
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    for (const t of it.texts) { x.font = `bold ${t.size * dpi}px ${LFONT}`; x.fillText(t.s, t.x * dpi, t.y * dpi); }
+  }
+  if (pg.cuts.length) {
+    x.strokeStyle = '#000'; x.lineWidth = Math.max(1, Math.round(0.01 * dpi)); x.setLineDash([0.06 * dpi, 0.06 * dpi]);
+    pg.cuts.forEach(([a, b, cc, d]) => { x.beginPath(); x.moveTo(a * dpi, b * dpi); x.lineTo(cc * dpi, d * dpi); x.stroke(); });
+  }
+  const im = x.getImageData(0, 0, c.width, c.height), px = im.data;
+  for (let i = 0; i < px.length; i += 4) { const v = px[i] < 128 ? 0 : 255; px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255; }
+  x.putImageData(im, 0, 0);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
+// write the dpi into the PNG (pHYs) so label software imports it at exactly 4 x 6 in
+const CRCT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = ~0; for (const v of b) c = CRCT[(c ^ v) & 255] ^ (c >>> 8); return ~c >>> 0; }
+async function withDpi(blob, dpi) {
+  const a = new Uint8Array(await blob.arrayBuffer()), ppm = Math.round(dpi / 0.0254), ch = new Uint8Array(21), dv = new DataView(ch.buffer);
+  dv.setUint32(0, 9); ch.set([112, 72, 89, 115], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); ch[16] = 1; dv.setUint32(17, crc32(ch.subarray(4, 17)));
+  const out = new Uint8Array(a.length + 21); out.set(a.subarray(0, 33)); out.set(ch, 33); out.set(a.subarray(33), 54);
+  return new Blob([out], { type: 'image/png' });
+}
+function refreshLabel() {
+  const ids = labelIds(), n = pageCount();
+  ['lPdf', 'lPng', 'lPrint'].forEach(k => { $(k).disabled = !ids.length; });
+  if (!ids.length) { $('lfig').innerHTML = '<span class="mute">Pick or select tags to lay out labels</span>'; $('lTitle').textContent = '4×6 label'; $('lMeta').textContent = ''; return; }
+  try { $('lfig').innerHTML = pageSVG(labelPages(1)[0], 'lbl'); } catch (e) { $('lfig').textContent = 'Preview failed: ' + e.message; }
+  $('lTitle').textContent = ids.length === 1 ? ids[0] : `${ids.length} tags`;
+  $('lMeta').textContent = [`${n} label${n > 1 ? 's' : ''} at 4 × 6 in`, `${LBL.per} per label`, selected.size ? 'selected tags' : 'current tag', n > 1 ? 'preview shows label 1' : ''].filter(Boolean).join('  ·  ');
+  $('lPdf').textContent = `Download PDF (${n})`;
+}
+function labelName(ext) { const ids = labelIds(); return ids.length === 1 ? `${safeName(ids[0])} 4x6.${ext}` : `Labels ${safeName(ids[0])} to ${safeName(ids[ids.length - 1])} 4x6.${ext}`; }
+$('lPdf').onclick = async () => {
+  if (!window.jspdf) { say('The PDF library did not load: check the connection and reload the page.'); return; }
+  const pg = labelPages(); if (!pg.length) return;
+  try { const name = labelName('pdf'); if (await save(name, buildPdf(pg))) say(`Saved ${name}: ${pg.length} label${pg.length > 1 ? 's' : ''}, one 4 × 6 in page each.`); }
+  catch (e) { say('Could not build the PDF: ' + e.message); }
+};
+$('lPng').onclick = async () => {
+  const pg = labelPages(), ids = labelIds(), per = +LBL.per, dpi = +LBL.dpi; if (!pg.length) return;
+  const nameOf = i => per === 1 ? `${safeName(ids[i])} 4x6` : `Label ${String(i + 1).padStart(2, '0')} ${safeName(ids[i * per])}`;
+  try {
+    if (pg.length === 1) { const n = nameOf(0) + '.png'; if (await save(n, await withDpi(await pagePng(pg[0], dpi), dpi))) say(`Saved ${n} (${Math.round(4 * dpi)} × ${Math.round(6 * dpi)} px, ${dpi} dpi).`); return; }
+    const zip = new JSZip();
+    for (let i = 0; i < pg.length; i++) { say(`Drawing label ${i + 1} of ${pg.length}…`); zip.file(nameOf(i) + '.png', await withDpi(await pagePng(pg[i], dpi), dpi)); }
+    const name = labelName('zip').replace(' 4x6.zip', ' 4x6 PNG.zip');
+    if (await save(name, await zip.generateAsync({ type: 'blob' }))) say(`Saved ${name}: ${pg.length} PNG labels at ${dpi} dpi.`);
+  } catch (e) { say('Could not draw the labels: ' + e.message); }
+};
+$('lPrint').onclick = () => { const pg = labelPages(); if (!pg.length) return; $('printArea').innerHTML = pg.map(p => pageSVG(p, 'ppg')).join(''); window.print(); };
+$('lPer').value = String(LBL.per); $('lDpi').value = String(LBL.dpi);
+$('lHead').checked = !!LBL.head; $('lInfo').checked = !!LBL.info; $('lCut').checked = !!LBL.cut;
+['lPer', 'lDpi', 'lHead', 'lInfo', 'lCut'].forEach(k => $(k).addEventListener('change', () => {
+  Object.assign(LBL, { per: +$('lPer').value, dpi: +$('lDpi').value, head: $('lHead').checked ? 1 : 0, info: $('lInfo').checked ? 1 : 0, cut: $('lCut').checked ? 1 : 0 });
+  store.set('label', LBL); refreshLabel();
+}));
+function setMode(m) {
+  mode = m; store.set('mode', m);
+  document.querySelectorAll('.mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m)));
+  $('stlPane').hidden = m !== 'stl'; $('lblPane').hidden = m !== 'label';
+  if (m === 'label') refreshLabel(); else preview();
+}
+document.querySelectorAll('.mode button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
+$('lPrint').hidden = inClaude;
+$('lNote').textContent = inClaude
+  ? 'Labels use the selected tags, or the one you are viewing. Download the PDF and print it to the Labeer from the PC: paper 4 × 6 in, scale Actual size (100%). Or download the PNG and add it as an image in FlashLabel Pro. The Print button appears when this page runs on your own site.'
+  : 'Labels use the selected tags, or the one you are viewing. Print: pick the Labeer printer, paper 4 × 6 in, margins None, scale 100%. Or download the PDF / PNG and open it in FlashLabel Pro.';
+
 /* ---------- start ---------- */
-buildSettings(); showCompany(); renderList();
+buildSettings(); showCompany(); renderList(); setMode(mode);
 if (inClaude) {
   $('dlNote').textContent = "In Claude, each download comes as a .zip holding one .stl per tag. Hosted on your own site, single tags save as plain .stl.";
   window.claude.use('downloads').then(d => { downloads = d; if (!d) $('dlNote').textContent = 'Downloads are not available in this view.'; }).catch(() => {});
