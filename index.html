@@ -94,8 +94,7 @@ svg.lbl{width:min(56vw,230px);height:auto;border-radius:4px;box-shadow:0 8px 18p
         <label>Tags per label<select id="lPer"><option value="1">Full · 1 tag, 4 × 6 in</option><option value="2">2-up · 2 tags, 4 × 3 in each</option><option value="4">4-up · 4 tags, 2 × 3 in each</option><option value="6">6-up · 6 tags, 2 × 2 in each</option></select></label>
         <label>PNG resolution<select id="lDpi"><option value="203">203 dpi (most 4×6 printers)</option><option value="300">300 dpi</option></select></label>
         <label class="wide chk"><input type="checkbox" id="lHead"> Print company name</label>
-        <label class="wide chk"><input type="checkbox" id="lInfo"> Print material and location</label>
-        <label class="wide chk"><input type="checkbox" id="lCut"> Dashed cut lines between tags</label>
+        <label class="wide chk"><input type="checkbox" id="lCut"> Dashed cut lines with scissors between tags</label>
       </div>
       <div class="acts"><button class="pri" id="lPdf" type="button" disabled>Download PDF</button><button id="lPrint" type="button" disabled>Print</button><button id="lPng" type="button" disabled>PNG for FlashLabel</button></div>
       <p class="note mute" id="lNote"></p>
@@ -758,14 +757,8 @@ function txt(s, cx, top, maxW, bh) {
 const STYLE = { 1: 'Full', 2: '2-up', 4: '4-up', 6: '6-up' };
 // Full uses the selected tags or the one being viewed; multi-up layouts use selected tags only, never repeats
 function labelIds() { const s = tags.filter(t => selected.has(t.id)).map(t => t.id); return s.length ? s : (+LBL.per === 1 && cur ? [cur] : []); }
-// every spot on every label must be a different tag: the selection has to fill the layout exactly
-function labelProblem() {
-  const n = labelIds().length, per = +LBL.per, left = n % per;
-  if (per === 1) return '';
-  if (!n) return `Select ${per} different tags for the ${STYLE[per]} layout.`;
-  if (!left) return '';
-  return `The ${STYLE[per]} layout prints ${per} different tags per label. You have ${n} selected: add ${per - left} more` + (n > per ? ` or remove ${left}` : '') + '. Nothing prints until every spot has its own tag.';
-}
+// multi-up layouts print each selected tag once; a last label that isn't full just leaves blank spots
+function labelProblem() { return ''; }
 function cells(per) {
   if (per === 2) return [[0, 0, 4, 3], [0, 3, 4, 3]];
   if (per === 4) return [[0, 0, 2, 3], [2, 0, 2, 3], [0, 3, 2, 3], [2, 3, 2, 3]];
@@ -778,10 +771,22 @@ function cutLines(per) {
   if (per === 6) return [[2, 0, 2, 6], [0, 2, 4, 2], [0, 4, 4, 4]];
   return [];
 }
+// cut lines are not peel lines: each starts with a pair of scissors, then a dashed line to the far edge
+function cutGeom(lines) {
+  const dash = [], solid = [], rings = [], s = 0.2, o = 0.06;
+  for (const [a, b, c, d] of lines) {
+    const L = Math.hypot(c - a, d - b), ux = (c - a) / L, uy = (d - b) / L, nx = -uy, ny = ux;
+    const P = (u, v) => [a + ux * (o + u) + nx * v, b + uy * (o + u) + ny * v];
+    rings.push([...P(0.035, 0.04), 0.03], [...P(0.035, -0.04), 0.03]);
+    solid.push([...P(0.062, 0.028), ...P(s, -0.014)], [...P(0.062, -0.028), ...P(s, 0.014)]);
+    dash.push([...P(s + 0.05, 0), c, d]);
+  }
+  return { dash, solid, rings };
+}
 function layoutCell(id, [x, y, w, h]) {
   const p = Math.min(w, h) * 0.07, X = x + p, Y = y + p, W = w - 2 * p, H = h - 2 * p;
   const t = tags.find(t => t.id === id) || {};
-  const head = LBL.head ? headerText() : '', info = LBL.info ? [t.material, t.location].filter(Boolean).join(' · ') : '';
+  const head = LBL.head ? headerText() : '', info = '';
   const M = TagEngine.qrMatrix(window.qrcode, id, 'M'), out = { texts: [], qr: null };
   if (w / h <= 1.15) {                     // stacked: name, QR, ID, info
     const g = H * 0.035, hH = head ? H * 0.085 : 0, iH = H * 0.13, fH = info ? H * 0.065 : 0;
@@ -806,7 +811,7 @@ function layoutCell(id, [x, y, w, h]) {
 function labelPages(limit) {
   const ids = labelIds(), per = +LBL.per, cs = cells(per), pages = [];
   for (let i = 0; i < ids.length && (!limit || pages.length < limit); i += per)
-    pages.push({ items: ids.slice(i, i + per).map((id, k) => layoutCell(id, cs[k])), cuts: per > 1 && LBL.cut ? cutLines(per) : [] });
+    pages.push({ items: ids.slice(i, i + per).map((id, k) => layoutCell(id, cs[k])), cuts: per > 1 && LBL.cut ? cutGeom(cutLines(per)) : null });
   return pages;
 }
 function pageCount() { return Math.ceil(labelIds().length / +LBL.per); }
@@ -821,9 +826,11 @@ function pageSVG(pg, cls) {
     qrRuns(it.qr, (x, y, w, h) => { s += `<rect x="${x.toFixed(4)}" y="${y.toFixed(4)}" width="${(w + 0.002).toFixed(4)}" height="${(h + 0.002).toFixed(4)}"/>`; });
     for (const t of it.texts) s += `<text x="${t.x.toFixed(4)}" y="${t.y.toFixed(4)}" font-size="${t.size.toFixed(4)}">${esc(t.s)}</text>`;
   }
-  const cut = pg.cuts.map(([a, b, c, d]) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`).join('');
+  const ln = ([a, b, c, d]) => `<line x1="${a.toFixed(4)}" y1="${b.toFixed(4)}" x2="${c.toFixed(4)}" y2="${d.toFixed(4)}"/>`, K = pg.cuts;
+  const cut = K ? `<g stroke="#000" stroke-width=".01" stroke-dasharray=".06 .06">${K.dash.map(ln).join('')}</g>` +
+    `<g fill="none" stroke="#000" stroke-width=".014" stroke-linecap="round">${K.solid.map(ln).join('')}${K.rings.map(([cx, cy, r]) => `<circle cx="${cx.toFixed(4)}" cy="${cy.toFixed(4)}" r="${r}"/>`).join('')}</g>` : '';
   return `<svg class="${cls}" viewBox="0 0 4 6" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4 by 6 label"><rect width="4" height="6" fill="#fff"/>` +
-    `<g stroke="#000" stroke-width=".01" stroke-dasharray=".06 .06">${cut}</g><g fill="#000" font-family="${LFONT}" font-weight="700" text-anchor="middle" shape-rendering="crispEdges">${s}</g></svg>`;
+    `${cut}<g fill="#000" font-family="${LFONT}" font-weight="700" text-anchor="middle" shape-rendering="crispEdges">${s}</g></svg>`;
 }
 function buildPdf(pages) {
   const doc = new window.jspdf.jsPDF({ unit: 'in', format: [4, 6], orientation: 'portrait', compress: true });
@@ -834,7 +841,11 @@ function buildPdf(pages) {
       qrRuns(it.qr, (x, y, w, h) => doc.rect(x, y, w + 0.002, h + 0.002, 'F'));
       for (const t of it.texts) { doc.setFontSize(t.size * 72); doc.text(t.s, t.x, t.y, { align: 'center' }); }
     }
-    if (pg.cuts.length) { doc.setDrawColor(0); doc.setLineWidth(0.01); doc.setLineDashPattern([0.06, 0.06], 0); pg.cuts.forEach(([a, b, c, d]) => doc.line(a, b, c, d)); doc.setLineDashPattern([], 0); }
+    if (pg.cuts) {
+      const K = pg.cuts; doc.setDrawColor(0); doc.setLineWidth(0.01); doc.setLineDashPattern([0.06, 0.06], 0);
+      K.dash.forEach(([a, b, c, d]) => doc.line(a, b, c, d)); doc.setLineDashPattern([], 0); doc.setLineWidth(0.014);
+      K.solid.forEach(([a, b, c, d]) => doc.line(a, b, c, d)); K.rings.forEach(([cx, cy, r]) => doc.circle(cx, cy, r, 'S'));
+    }
   });
   return doc.output('blob');
 }
@@ -849,9 +860,11 @@ async function pagePng(pg, dpi) {
     x.textAlign = 'center'; x.textBaseline = 'alphabetic';
     for (const t of it.texts) { x.font = `bold ${t.size * dpi}px ${LFONT}`; x.fillText(t.s, t.x * dpi, t.y * dpi); }
   }
-  if (pg.cuts.length) {
-    x.strokeStyle = '#000'; x.lineWidth = Math.max(1, Math.round(0.01 * dpi)); x.setLineDash([0.06 * dpi, 0.06 * dpi]);
-    pg.cuts.forEach(([a, b, cc, d]) => { x.beginPath(); x.moveTo(a * dpi, b * dpi); x.lineTo(cc * dpi, d * dpi); x.stroke(); });
+  if (pg.cuts) {
+    const K = pg.cuts, seg = ([a, b, cc, d]) => { x.beginPath(); x.moveTo(a * dpi, b * dpi); x.lineTo(cc * dpi, d * dpi); x.stroke(); };
+    x.strokeStyle = '#000'; x.lineCap = 'round'; x.lineWidth = Math.max(1, Math.round(0.01 * dpi)); x.setLineDash([0.06 * dpi, 0.06 * dpi]); K.dash.forEach(seg);
+    x.setLineDash([]); x.lineWidth = Math.max(2, Math.round(0.014 * dpi)); K.solid.forEach(seg);
+    K.rings.forEach(([cx, cy, r]) => { x.beginPath(); x.arc(cx * dpi, cy * dpi, r * dpi, 0, Math.PI * 2); x.stroke(); });
   }
   const im = x.getImageData(0, 0, c.width, c.height), px = im.data;
   for (let i = 0; i < px.length; i += 4) { const v = px[i] < 128 ? 0 : 255; px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255; }
@@ -874,7 +887,7 @@ function refreshLabel() {
   if (!ids.length) { $('lfig').innerHTML = `<span class="mute">${+LBL.per === 1 ? 'Pick a tag to lay out its label' : 'Select tags to fill the layout'}</span>`; $('lTitle').textContent = '4×6 label'; $('lMeta').textContent = ''; return; }
   try { $('lfig').innerHTML = pageSVG(labelPages(1)[0], 'lbl'); } catch (e) { $('lfig').textContent = 'Preview failed: ' + e.message; }
   $('lTitle').textContent = ids.length === 1 ? ids[0] : `${ids.length} tags`;
-  $('lMeta').textContent = [`${n} label${n > 1 ? 's' : ''} at 4 × 6 in`, `${LBL.per} per label`, selected.size ? 'selected tags' : 'current tag', n > 1 ? 'preview shows label 1' : ''].filter(Boolean).join('  ·  ');
+  $('lMeta').textContent = [`${n} label${n > 1 ? 's' : ''} at 4 × 6 in`, `${LBL.per} per label`, selected.size ? 'selected tags' : 'current tag', n > 1 ? 'preview shows label 1' : '', ids.length % LBL.per ? `last label has ${LBL.per - ids.length % LBL.per} blank spot${LBL.per - ids.length % LBL.per > 1 ? 's' : ''}` : ''].filter(Boolean).join('  ·  ');
   $('lPdf').textContent = `Download PDF (${n})`;
 }
 // file names say which tags and which style, so each style saves as its own file
@@ -901,9 +914,9 @@ $('lPng').onclick = async () => {
 };
 $('lPrint').onclick = () => { if (labelProblem()) { say(labelProblem()); return; } const pg = labelPages(); if (!pg.length) return; $('printArea').innerHTML = pg.map(p => pageSVG(p, 'ppg')).join(''); window.print(); };
 $('lPer').value = String(LBL.per); $('lDpi').value = String(LBL.dpi);
-$('lHead').checked = !!LBL.head; $('lInfo').checked = !!LBL.info; $('lCut').checked = !!LBL.cut;
-['lPer', 'lDpi', 'lHead', 'lInfo', 'lCut'].forEach(k => $(k).addEventListener('change', () => {
-  Object.assign(LBL, { per: +$('lPer').value, dpi: +$('lDpi').value, head: $('lHead').checked ? 1 : 0, info: $('lInfo').checked ? 1 : 0, cut: $('lCut').checked ? 1 : 0 });
+$('lHead').checked = !!LBL.head; $('lCut').checked = !!LBL.cut;
+['lPer', 'lDpi', 'lHead', 'lCut'].forEach(k => $(k).addEventListener('change', () => {
+  Object.assign(LBL, { per: +$('lPer').value, dpi: +$('lDpi').value, head: $('lHead').checked ? 1 : 0, cut: $('lCut').checked ? 1 : 0 });
   store.set('label', LBL); refreshLabel();
 }));
 function setMode(m) {
