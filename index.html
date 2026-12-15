@@ -68,7 +68,8 @@ input,textarea{font-size:16px;border:1px solid var(--line);background:var(--card
 svg.lbl{width:min(56vw,230px);height:auto;border-radius:4px;box-shadow:0 8px 18px rgba(0,0,0,.2)}
 .prev select{font-size:16px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 11px;width:100%;min-height:44px}
 #printArea{display:none}
-@media print{@page{size:4in 6in;margin:0}html,body{background:#fff}body>*:not(#printArea){display:none!important}#printArea{display:block}.ppg{display:block;width:4in;height:6in;break-after:page}.ppg:last-child{break-after:auto}}
+.lsteps{margin:8px 0;padding-left:22px;display:grid;gap:8px;font-size:14px}
+@media print{@page{size:4in 6in;margin:0}html.lp,html.lp body{background:#fff;margin:0}html.lp body>*:not(#printArea){display:none!important}html.lp #printArea{display:block}.ppg{display:block;width:4in;height:6in;break-after:page}.ppg:last-child{break-after:auto}}
 @media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.prev{position:static;order:-1}}
 </style>
 <main class="main">
@@ -98,6 +99,17 @@ svg.lbl{width:min(56vw,230px);height:auto;border-radius:4px;box-shadow:0 8px 18p
       </div>
       <div class="acts"><button class="pri" id="lPdf" type="button" disabled>Download PDF</button><button id="lPrint" type="button" disabled>Print</button><button id="lPng" type="button" disabled>PNG for FlashLabel</button></div>
       <p class="note mute" id="lNote"></p>
+      <details id="lSetup" hidden>
+        <summary>Printer setup for one-click printing (once per PC)</summary>
+        <ol class="lsteps">
+          <li>Windows Settings → Bluetooth &amp; devices → Printers: open the Labeer → Printing preferences. Set paper to 4 × 6 in (100 × 150 mm) and save. Turn off "Let Windows manage my default printer", then make the Labeer the default.</li>
+          <li>Print one label with the button above. In the print window pick the Labeer, Paper 4 × 6, Margins None, Scale Default. Chrome and Edge remember these, so after that it's Print, then Enter.</li>
+          <li>To skip the print window completely, make a desktop shortcut with the target below and open this page from it. Print then goes straight to the default printer.</li>
+        </ol>
+        <textarea id="lShortcut" rows="3" readonly aria-label="Shortcut target"></textarea>
+        <div class="acts" style="margin-top:10px"><button id="lCopy" type="button">Copy shortcut target</button></div>
+        <p class="note mute">Right-click the desktop → New → Shortcut, paste, name it "Tag labels". It opens its own browser window, so enter the sheet link and key once in it. Close other windows of that window's browser profile before using it. Using Edge? Swap the path for C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe.</p>
+      </details>
     </div>
     <p class="note" id="status" role="status" aria-live="polite"></p>
   </section>
@@ -912,7 +924,24 @@ $('lPng').onclick = async () => {
     if (await save(name, await zip.generateAsync({ type: 'blob' }))) say(`Saved ${name}: ${pg.length} PNG labels at ${dpi} dpi.`);
   } catch (e) { say('Could not draw the labels: ' + e.message); }
 };
-$('lPrint').onclick = () => { if (labelProblem()) { say(labelProblem()); return; } const pg = labelPages(); if (!pg.length) return; $('printArea').innerHTML = pg.map(p => pageSVG(p, 'ppg')).join(''); window.print(); };
+// printing: only the 4x6 pages are put on paper, one label per page, at 100% with no margins
+function fillPrint() {
+  const pg = labelPages(); if (!pg.length) return 0;
+  $('printArea').innerHTML = pg.map(p => pageSVG(p, 'ppg')).join(''); document.documentElement.classList.add('lp');
+  return pg.length;
+}
+$('lPrint').onclick = () => {
+  if (labelProblem()) { say(labelProblem()); return; }
+  const n = fillPrint(); if (!n) return;
+  say(`Sent ${n} label${n > 1 ? 's' : ''} to the printer.`); window.print();
+};
+// Ctrl+P in label mode prints the labels too
+window.addEventListener('beforeprint', () => { if (mode === 'label' && !document.documentElement.classList.contains('lp')) fillPrint(); });
+window.addEventListener('afterprint', () => { document.documentElement.classList.remove('lp'); $('printArea').innerHTML = ''; });
+$('lCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('lShortcut').value); say('Shortcut target copied.'); }
+  catch (e) { $('lShortcut').select(); say('Select the text and press Ctrl+C to copy it.'); }
+};
 $('lPer').value = String(LBL.per); $('lDpi').value = String(LBL.dpi);
 $('lHead').checked = !!LBL.head; $('lCut').checked = !!LBL.cut;
 ['lPer', 'lDpi', 'lHead', 'lCut'].forEach(k => $(k).addEventListener('change', () => {
@@ -926,10 +955,14 @@ function setMode(m) {
   if (m === 'label') refreshLabel(); else preview();
 }
 document.querySelectorAll('.mode button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
-$('lPrint').hidden = inClaude;
+$('lPrint').hidden = inClaude; $('lSetup').hidden = inClaude;
+if (!inClaude) {
+  $('lPrint').textContent = 'Print to Labeer'; $('lPrint').classList.add('pri'); $('lPdf').classList.remove('pri');
+  $('lShortcut').value = `"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --kiosk-printing --user-data-dir=C:\\TagLabelPrint ${location.href.split('#')[0]}`;
+}
 $('lNote').textContent = inClaude
   ? 'Labels use the selected tags, or the one you are viewing. Download the PDF and print it to the Labeer from the PC: paper 4 × 6 in, scale Actual size (100%). Or download the PNG and add it as an image in FlashLabel Pro. The Print button appears when this page runs on your own site.'
-  : 'Labels use the selected tags, or the one you are viewing. Print: pick the Labeer printer, paper 4 × 6 in, margins None, scale 100%. Or download the PDF / PNG and open it in FlashLabel Pro.';
+  : 'Labels use the selected tags, or the one you are viewing. Print to Labeer sends one 4 × 6 page per label (Ctrl+P works too in this view). PDF and PNG are there for FlashLabel Pro or another PC.';
 
 /* ---------- start ---------- */
 buildSettings(); showCompany(); renderList(); setMode(mode);
