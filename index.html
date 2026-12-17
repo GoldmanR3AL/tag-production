@@ -165,14 +165,15 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
     <details id="conn">
       <summary>Sheet connection</summary>
       <div class="grid">
-        <label class="wide">Apps Script web app URL (used on your own site)<input id="scriptUrl" inputmode="url"></label>
-        <label>Script access key<input id="key" type="password" autocomplete="off"></label>
+        <label class="wide">Material Tag web app link (the same /exec link as app.js)<input id="scriptUrl" inputmode="url"></label>
+        <label>Labels key (run showLabelsKey in Apps Script)<input id="key" type="password" autocomplete="off"></label>
+        <label class="wide">Customer<select id="customer" style="width:100%;font-size:16px;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:9px 11px;min-height:44px"><option value="">Enter the link and key first</option></select></label>
         <label class="wide">Spreadsheet ID<input id="sheetId"></label>
         <label>Tag list range<input id="tagRange"></label>
         <label>Company info range<input id="infoRange"></label>
         <label class="wide">Header text override (blank = use sheet)<input id="nameOverride"></label>
       </div>
-      <p class="note mute">The link and key are saved in this browser only, never in the page. The company name and, when filled in, the "Banding Width (inch)" row come from the Company Info tab.</p>
+      <p class="note mute">Pick a customer to load their tags. Spreadsheet ID and ranges are only used when no web app link is set. The link and key are saved in this browser only, never in the page. The company name and, when filled in, the "Banding Width (inch)" row come from the Company Info tab.</p>
     </details>
   </section>
 </main>
@@ -502,7 +503,7 @@ const $ = id => document.getElementById(id);
 const store = { get(k, d) { try { const v = localStorage.getItem('tagGen.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
                 set(k, v) { try { localStorage.setItem('tagGen.' + k, JSON.stringify(v)); } catch (e) {} } };
 
-const SRC_DEFAULT = { scriptUrl: 'https://script.google.com/macros/s/AKfycbx8g5THnLHxOEwJqDrQ_QpZ68Awp6h2i9vz3nobSf0YAa-TxRN3if6XroHnJg8TQNrZ/exec', key: '', sheetId: '1r42Tm6ZSfxkRY3qvF3XJOdwy24A3Jv121_oMiWj0gYM', tagRange: 'Tags!A2:E1001', infoRange: "'Company Info'!A1:E20", nameOverride: '' };
+const SRC_DEFAULT = { scriptUrl: '', key: '', co: '', sheetId: '', tagRange: 'Tags!A2:E1001', infoRange: "'Company Info'!A1:E20", nameOverride: '' };
 const FIELDS = [
   ['autoLayout', 'Auto-fit text and QR between the slots', 'check'],
   ['width', 'Plate width'], ['height', 'Plate height'], ['thickness', 'Plate thickness'], ['fillet', 'Front edge round'],
@@ -513,6 +514,7 @@ const FIELDS = [
 ];
 let settings = Object.assign({}, TagEngine.DEFAULTS, store.get('settings', {}));
 let src = Object.assign({}, SRC_DEFAULT, store.get('src', {})); delete src.nameCell;
+{ const qco = (new URLSearchParams(location.search).get('co') || '').trim().toUpperCase(); if (qco) { src.co = qco; store.set('src', src); } }   // opened from the admin page's "Make tags" 
 let sheetStrap = 0;   // mm, from the sheet's Banding Width row
 let tags = [], company = store.get('company', 'Big Red Engineering'), cur = null, filter = '';
 const selected = new Set();
@@ -561,7 +563,28 @@ $('resetSet').onclick = () => { settings = Object.assign({}, TagEngine.DEFAULTS)
 for (const k of ['scriptUrl', 'key', 'sheetId', 'tagRange', 'infoRange', 'nameOverride']) {
   if (!$(k)) continue;
   $(k).value = src[k];
-  $(k).addEventListener('change', () => { src[k] = $(k).value.trim(); store.set('src', src); if (k === 'nameOverride') { showCompany(); preview(); } else if (k !== 'tagRange' && k !== 'infoRange' || mcp) loadSheet(); });
+  $(k).addEventListener('change', () => { src[k] = $(k).value.trim(); store.set('src', src); if (k === 'nameOverride') { showCompany(); preview(); } else if (k === 'scriptUrl' || k === 'key') loadCustomers().then(loadSheet); else if (k !== 'tagRange' && k !== 'infoRange' || mcp) loadSheet(); });
+}
+$('customer').addEventListener('change', () => { src.co = $('customer').value; store.set('src', src); tags = []; selected.clear(); cur = null; loadSheet(); });
+
+/* ---------- customers (Material Tag platform: one web app for every customer) ---------- */
+async function loadCustomers() {
+  const u = (src.scriptUrl || '').trim(), sel = $('customer');
+  if (!/^https:\/\/script\.google\.com\//.test(u) || !src.key) { sel.innerHTML = '<option value="">Enter the link and key first</option>'; return; }
+  try {
+    const res = await fetch(u + (u.includes('?') ? '&' : '?') + 'action=labelsList&key=' + encodeURIComponent(src.key));
+    const j = await res.json();
+    if (j.error) throw new Error(j.error);
+    const list = j.customers || [];
+    sel.innerHTML = list.length ? list.map(c => `<option value="${esc(c.code)}">${esc(c.company)} (${esc(c.code)})${c.status && c.status !== 'Active' ? ' · ' + esc(c.status) : ''}</option>`).join('')
+                                : '<option value="">No customers yet</option>';
+    if (!list.some(c => c.code === src.co)) { src.co = list[0] ? list[0].code : ''; store.set('src', src); }
+    sel.value = src.co;
+  } catch (e) {
+    // An older single-customer tracker script has no customer list; it still loads below without one.
+    sel.innerHTML = '<option value="">' + (/not authorized/i.test(String(e.message)) ? 'Key not accepted' : 'Single-customer script') + '</option>';
+    src.co = ''; store.set('src', src);
+  }
 }
 
 /* ---------- list ---------- */
@@ -717,9 +740,10 @@ async function viaMcp() {
 function parseCSV(t) { const rows = []; let row = [], f = '', q = false; for (let i = 0; i < t.length; i++) { const ch = t[i]; if (q) { if (ch === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; } else if (ch === '"') q = true; else if (ch === ',') { row.push(f); f = ''; } else if (ch === '\n') { row.push(f); rows.push(row); row = []; f = ''; } else if (ch !== '\r') f += ch; } if (f || row.length) { row.push(f); rows.push(row); } return rows; }
 async function viaScript() {   // your tracker's Apps Script: needs the "labels" action in Code.gs
   const u = src.scriptUrl.trim(); if (!/^https:\/\/script\.google\.com\//.test(u)) throw new Error('no script');
-  const res = await fetch(u + (u.includes('?') ? '&' : '?') + 'action=labels' + (src.key ? '&key=' + encodeURIComponent(src.key) : '')); const j = await res.json();
+  const res = await fetch(u + (u.includes('?') ? '&' : '?') + 'action=labels' + (src.key ? '&key=' + encodeURIComponent(src.key) : '') + (src.co ? '&co=' + encodeURIComponent(src.co) : '')); const j = await res.json();
   if (j.error) throw new Error(j.error);
   const I = readInfo(j.info); sheetStrap = I.strap;
+  if (!I.name && j.company) I.name = j.company;
   const t = []; const seen = new Set();
   for (const r of j.tags || []) { const id = String(r.id || '').trim(); if (id && !seen.has(id)) { seen.add(id); t.push({ id, material: r.material || '', location: r.location || '', status: r.status || '' }); } }
   applySheet(t, I.name, 'tracker script, ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
@@ -741,7 +765,8 @@ async function loadSheet() {
       try { await viaScript(); }
       catch (e) {
         const m = String(e && e.message || e);
-        setSrc(/not authorized/i.test(m) ? 'Script found, but the access key does not match LABELS_KEY in the script.'
+        setSrc(/not authorized/i.test(m) ? 'Web app found, but the key was not accepted. Run showLabelsKey in Apps Script and paste that key.'
+             : /pick a customer/i.test(m) ? 'Pick a customer under Sheet connection.'
              : /unknown action/i.test(m) ? 'The script is missing the labels action: update Code.gs and redeploy.'
              : /no script/.test(m) ? 'That does not look like an Apps Script /exec link.'
              : 'Could not reach the script: ' + m, 'bad');
@@ -972,7 +997,7 @@ if (inClaude) {
   window.claude.use('mcp').then(m => { mcp = m; loadSheet(); }).catch(() => loadSheet());
 } else {
   $('dlNote').textContent = 'Single tags save as .stl; several at once come as one .zip with a separate .stl per tag.';
-  loadSheet();
+  loadCustomers().then(loadSheet);
 }
 }
 </script>
